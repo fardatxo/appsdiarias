@@ -202,8 +202,12 @@ def guardar_csv(mensajes: list[tuple[str, str]], ruta: Path = RUTA_CSV) -> None:
             escritor.writerow([etiqueta, texto])
 
 
-def cargar_csv(ruta: Path = RUTA_CSV) -> tuple[list[str], np.ndarray]:
-    """Devuelve (textos, y) con y = 1 para spam y 0 para ham."""
+def cargar_csv(ruta: Path = RUTA_CSV, etiquetas: tuple[str, str] = ETIQUETAS,
+               ) -> tuple[list[str], np.ndarray]:
+    """Devuelve (textos, y) con y = índice de la etiqueta (1 = spam, 0 = ham).
+
+    `etiquetas` permite reutilizarlo con otros datasets binarios (p. ej. las reseñas
+    del análisis de sentimiento: ("negativo", "positivo"))."""
     if not Path(ruta).exists():
         raise FileNotFoundError(
             f"No existe {ruta}. Genera el dataset con: python main.py generar"
@@ -211,10 +215,10 @@ def cargar_csv(ruta: Path = RUTA_CSV) -> tuple[list[str], np.ndarray]:
     textos, y = [], []
     with open(ruta, encoding="utf-8") as f:
         for fila in csv.DictReader(f):
-            if fila["etiqueta"] not in ETIQUETAS:
+            if fila["etiqueta"] not in etiquetas:
                 raise ValueError(f"Etiqueta desconocida: {fila['etiqueta']!r}")
             textos.append(fila["texto"])
-            y.append(ETIQUETAS.index(fila["etiqueta"]))
+            y.append(etiquetas.index(fila["etiqueta"]))
     return textos, np.array(y, dtype=int)
 
 

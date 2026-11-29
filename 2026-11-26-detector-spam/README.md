@@ -1,13 +1,16 @@
-# detector-spam 🚧
+# detector-spam ✅
 
 Detector de SMS de spam en español construido **desde cero**: preprocesado de texto,
 bolsa de palabras, n-gramas, TF-IDF, Naive Bayes y regresión logística escritos a mano
-con numpy (y comprobados contra scikit-learn). Es el proyecto de IA de la
-semana (jueves a domingo); el plan día a día está en [PLAN.md](PLAN.md).
+con numpy (y comprobados contra scikit-learn). El mismo pipeline se reutiliza después
+para **análisis de sentimiento** de reseñas, los modelos se guardan en **JSON** y hay
+una **demo web** que explica cada predicción palabra a palabra. Es el proyecto de IA de
+la semana (jueves a domingo); el plan día a día está en [PLAN.md](PLAN.md).
 
-> Estado: **día 3 de 4**. Funciona de extremo a extremo (generar datos → entrenar →
-> evaluar → clasificar mensajes nuevos) con 4 representaciones del texto × 2 modelos,
-> validación cruzada, curvas ROC/PR, ajuste del umbral y explicación de predicciones.
+> Estado: **terminado (4 de 4 días)**. Generar datos → entrenar → evaluar → guardar →
+> clasificar y explicar textos nuevos, en terminal o en el navegador. 95 tests.
+
+![Demo web](graficas/demo_web.png)
 
 ## Cómo ejecutarlo
 
@@ -32,8 +35,20 @@ python main.py curvas --grafica          # ROC/PR, AUC y ajuste del umbral (~20 
 python main.py explicar "Hola mamá, este es mi número nuevo"  # ¿qué palabras deciden?
 python main.py predecir --umbral 0.7 "Tu paquete está retenido, paga 1,99€ en www.envio.es"
 
-python -m pytest -q               # 57 tests (~30 s)
+# Día 4: guardar/cargar, análisis de sentimiento y demo web
+python main.py entrenar                               # → modelos/spam.json
+python main.py entrenar --tarea sentimiento           # → modelos/sentimiento.json
+python main.py predecir --cargar modelos/spam.json "Tu cuenta ha sido bloqueada, entra en www.banco-seguro.xyz"
+python main.py sentimiento evaluar --grafica          # ¿cuánto ayudan las negaciones?
+python main.py sentimiento predecir "No lo recomiendo" "La pantalla no es horrible."
+python main.py web                                    # abre http://127.0.0.1:8000
+
+python -m pytest -q               # 95 tests (~40 s)
 ```
+
+Requisitos: Python 3.10+ y numpy, scikit-learn (solo para comparar), matplotlib y pytest.
+La demo web usa solo la librería estándar (`http.server`), sin frameworks ni nada que
+instalar aparte.
 
 ## Cómo funciona
 
@@ -163,6 +178,47 @@ más que "mamá" (que por sí sola apunta a ham). Con el modelo de caracteres, "
 ganadoo un premiio graatis" sigue siendo spam (P = 0.66) aunque ninguna de esas
 palabras exista en el vocabulario: sus trozos sí.
 
+### 9. Guardar y cargar el modelo en JSON (día 4)
+
+`spam/persistencia.py`. Entrenar es lo caro; predecir, un producto escalar. Por eso se
+entrena una vez (`python main.py entrenar`) y se guarda **lo que se ha aprendido**: el
+vocabulario en el orden de las columnas, los `idf` si es TF-IDF y los parámetros del
+modelo (`log P(clase)` y `log P(término|clase)` en Naive Bayes; `w`, `b` y `C` en la
+logística). Se usa JSON y no `pickle` porque se puede abrir y leer, y porque cargar un
+pickle ajeno puede ejecutar código. Python escribe cada `float` con todos sus dígitos, así
+que el modelo cargado da **exactamente** las mismas probabilidades (hay un test para cada
+combinación representación × modelo con `np.array_equal`, no con "aproximadamente").
+`predecir --cargar` tarda ~0.1 s en vez de reentrenar. Los ficheros (`modelos/`, 48 KB el
+de spam y 9 KB el de reseñas) no se suben al repo: se crean solos la primera vez.
+
+En los metadatos se guardan las métricas medidas en un 25 % de test **antes** de
+reentrenar con todos los datos: así el JSON lleva una nota honesta de lo que se puede
+esperar del modelo.
+
+### 10. Segundo caso de uso: análisis de sentimiento (día 4)
+
+`spam/sentimiento.py` genera 1000 reseñas (restaurantes, productos y películas) con
+etiqueta positivo/negativo y un 2 % de ruido. Nada del pipeline cambia: solo los datos
+y el nombre de las clases. El problema nuevo son las **negaciones**: "lo recomiendo" y
+"no lo recomiendo" comparten casi todas las palabras, y el "no" sale también en reseñas
+buenas ("no está nada mal", "no tengo ninguna queja"). Para una bolsa de palabras son
+casi el mismo mensaje.
+
+La solución clásica (Das & Chen, 2001) está en `texto.tokenizar_negaciones`: después de
+un negador (`no`, `nunca`, `ni`, `nada`…) las 3 palabras siguientes, hasta un signo de
+puntuación o un "pero", llevan el prefijo `no_`. Así "no me gustó" → `no`, `no_gusto`, y
+`gusto` y `no_gusto` son términos distintos con pesos opuestos. Se usa con
+`--repr bolsa-negaciones` o `tfidf-negaciones`.
+
+### 11. Demo web (día 4)
+
+`spam/web.py` + `web/index.html`. Un servidor con `http.server` de la librería estándar
+carga los dos modelos al arrancar y expone `POST /api/analizar` (`{"tarea", "texto",
+"umbral"}` → probabilidad, etiqueta y contribución de cada término) y `GET /api/info`.
+La página (HTML + JS sin dependencias) tiene una pestaña para SMS y otra para reseñas,
+ejemplos con un clic, un deslizador para el umbral y las barras de la explicación. Valida
+la entrada (texto vacío, demasiado largo, JSON roto, umbral fuera de rango → error 400).
+
 ## Resultados (día 1)
 
 `python main.py evaluar` — 900 mensajes de train, 300 de test, vocabulario de 804 palabras, `alfa = 1`:
@@ -268,10 +324,82 @@ mensajes de 120 spam).
 - Los tres modelos tienen AUC ≈ 0.96-0.97: ordenan los mensajes casi igual de bien.
   Las diferencias de F1 del día 2 eran sobre todo de dónde caía el umbral.
 
+## Resultados (día 4): análisis de sentimiento
+
+`python main.py sentimiento evaluar` — 750 reseñas de train y 250 de test (171 con alguna
+negación). «pares» = acierto en 16 frases escritas a mano en parejas opuestas («Lo
+recomiendo» / «No lo recomiendo», «La pantalla es horrible» / «La pantalla no es
+horrible»…), que no salen del generador:
+
+| Representación | Modelo | Términos | Exactitud | F1 | Con negación | Sin negación | Pares |
+|---|---|---|---|---|---|---|---|
+| bolsa | Naive Bayes | 111 | 0.876 | 0.880 | 0.871 | 0.886 | 0.562 |
+| bolsa | logística | 111 | 0.972 | 0.972 | 0.971 | 0.975 | 0.688 |
+| **bolsa + negaciones** | **Naive Bayes** | 163 | **0.988** | **0.988** | 0.982 | 1.000 | **1.000** |
+| bolsa + negaciones | logística | 163 | 0.976 | 0.976 | 0.971 | 0.987 | 0.812 |
+| TF-IDF | Naive Bayes | 111 | 0.876 | 0.880 | 0.877 | 0.873 | 0.562 |
+| TF-IDF | logística | 111 | 0.968 | 0.968 | 0.965 | 0.975 | 0.688 |
+| TF-IDF + negaciones | Naive Bayes | 163 | 0.988 | 0.988 | 0.982 | 1.000 | 1.000 |
+| TF-IDF + negaciones | logística | 163 | 0.984 | 0.984 | 0.977 | 1.000 | 0.938 |
+| TF-IDF + bigramas | Naive Bayes | 1256 | 0.948 | 0.949 | 0.965 | 0.911 | 0.750 |
+| TF-IDF + bigramas | logística | 1256 | 0.984 | 0.984 | 0.982 | 0.987 | 0.812 |
+
+![Efecto de las negaciones](graficas/sentimiento_negaciones.png)
+
+**Qué se ve:**
+
+- Marcar las negaciones lleva a Naive Bayes de 0.876 a **0.988** de exactitud y de
+  acertar 9 de 16 pares (casi como tirar una moneda) a **16 de 16**. Los términos que más
+  pesa son justo los nuevos: `no_repetiremos` (−4.2), `no_recomiendo` (−3.9), `no_mal`
+  (+3.9), `no_quejo` (+3.7).
+- La logística sin negaciones ya llega a 0.97 en el test generado (aprende pesos para
+  combinaciones de palabras que el generador repite), pero falla en los pares escritos a
+  mano (0.69): **una buena nota en datos parecidos a los de entrenamiento no garantiza
+  que el modelo haya entendido la regla**. Por eso conviene probar con ejemplos hechos a
+  propósito, además del test.
+- Los bigramas recuperan parte del efecto ("no recomiendo" como pareja), pero con 8 veces
+  más términos y peor que el truco de las negaciones.
+- Limitación honesta: el vocabulario es el del generador. "La historia no es **mala**"
+  sale positiva por "todo lo contrario", pero `no_mala` no existe en el entrenamiento y
+  no cuenta (la explicación lo avisa: "Sin peso"). Con reseñas reales y más variadas
+  esto mejora; con un vocabulario fijo, ningún modelo de bolsa de palabras puede
+  saber qué significa una palabra que nunca ha visto.
+
+**Modelos guardados** (`python main.py entrenar`, métricas en un test del 25 % apartado
+antes de reentrenar con todo):
+
+| Tarea | Configuración | Términos | Exactitud | Precisión | Recall | F1 | Tamaño JSON |
+|---|---|---|---|---|---|---|---|
+| spam | logística · TF-IDF (C = 10) | 975 | 0.957 | 0.974 | 0.917 | 0.944 | 48 KB |
+| sentimiento | Naive Bayes · bolsa + negaciones | 164 | 0.988 | 0.992 | 0.984 | 0.988 | 9 KB |
+
+## Qué se aprende
+
+1. **El texto hay que convertirlo en números**, y esa decisión pesa tanto como el modelo:
+   normalizar, tokenizar, bolsa de palabras, n-gramas de palabras y de caracteres, TF-IDF
+   y marcar negaciones. Las representaciones resolvieron más problemas (erratas,
+   negaciones) que cambiar de modelo.
+2. **Dos formas de clasificar**: Naive Bayes *cuenta* (probabilidades con suavizado de
+   Laplace y logaritmos) y la regresión logística *aprende* pesos minimizando la
+   entropía cruzada con descenso de gradiente y regularización L2. Ambos son lineales en
+   los log-odds, y por eso cada predicción se puede **explicar exactamente** término a
+   término.
+3. **Evaluar bien es la mitad del trabajo**: train/test sin mirar el test, validación
+   cruzada para elegir hiperparámetros, precisión/recall/F1, curvas ROC y PR con su área,
+   y elegir el umbral según qué error duele más. El ruido de las etiquetas pone un
+   techo que ningún modelo rompe.
+4. **Comprobar contra una referencia**: cada pieza hecha a mano (TF-IDF, Naive Bayes,
+   logística, AUC, AP) se verifica contra scikit-learn con tests, y el gradiente contra
+   diferencias finitas.
+5. **De experimento a aplicación**: separar vectorizador y modelo permite reutilizar el
+   pipeline en otro problema, guardar lo aprendido en un formato legible (JSON) y
+   servirlo detrás de una pequeña API HTTP con validación de entrada.
+
 ## Estructura
 
 ```
-main.py               CLI (generar, datos, evaluar, predecir, comparar, validar, curvas, explicar)
+main.py               CLI (generar, datos, evaluar, predecir, comparar, validar, curvas, explicar,
+                      entrenar, sentimiento, web)
 spam/texto.py         normalización y tokenización
 spam/datos.py         generador del dataset, CSV, división train/test y erratas
 spam/vectorizador.py  bolsa de palabras, n-gramas (palabras y caracteres) y TF-IDF
@@ -281,12 +409,14 @@ spam/experimentos.py  combinaciones representación × modelo y verificación co
 spam/evaluacion.py    validación cruzada, búsqueda de alfa/C, curvas ROC/PR, AUC y umbral
 spam/explicacion.py   desglose exacto de una predicción por término o palabra
 spam/metricas.py      matriz de confusión, precisión, recall, F1
-datos/mensajes.csv    dataset generado (≈80 KB)
+spam/persistencia.py  guardar y cargar vectorizador + modelo en JSON
+spam/sentimiento.py   generador de reseñas, pares de prueba y comparación con/sin negaciones
+spam/tareas.py        configuración de las dos tareas y «cargar o entrenar»
+spam/web.py           servidor de la demo (http.server) y API /api/analizar
+web/index.html        página de la demo (HTML + CSS + JS, sin dependencias)
+datos/mensajes.csv    SMS generados (≈80 KB)
+datos/resenas.csv     reseñas generadas (≈80 KB)
+modelos/              modelos guardados en JSON (se crean al usarlos; no se suben)
 graficas/             PNG generados
-tests/                tests con pytest
+tests/                95 tests con pytest (uno por día: test_dia1.py … test_dia4.py)
 ```
-
-## Próximos pasos
-
-Día 4: guardar/cargar el modelo en JSON, segundo caso de uso (análisis de sentimiento
-de reseñas), demo web mínima con `http.server` y README final.

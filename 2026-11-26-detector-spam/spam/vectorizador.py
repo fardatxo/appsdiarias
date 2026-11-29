@@ -18,7 +18,7 @@ from collections import Counter
 
 import numpy as np
 
-from .texto import tokenizar
+from .texto import tokenizar, tokenizar_negaciones
 
 
 def ngramas_palabras(tokens: list[str], n_min: int = 1, n_max: int = 1) -> list[str]:
@@ -46,14 +46,17 @@ def ngramas_caracteres(texto: str, n_min: int = 2, n_max: int = 4) -> list[str]:
 
 class BolsaDePalabras:
     """Recuentos de términos. Un "término" puede ser una palabra, un n-grama de
-    palabras (analizador="palabra", ngramas=(1, 2)) o un n-grama de caracteres
-    (analizador="caracter", ngramas=(2, 4))."""
+    palabras (analizador="palabra", ngramas=(1, 2)), un n-grama de caracteres
+    (analizador="caracter", ngramas=(2, 4)) o una palabra con las negaciones
+    marcadas (analizador="negacion": "no me gustó" -> no, no_gusto)."""
+
+    ANALIZADORES = ("palabra", "caracter", "negacion")
 
     def __init__(self, min_frecuencia: int = 1, max_palabras: int | None = None,
                  quitar_vacias: bool = True, ngramas: tuple[int, int] = (1, 1),
                  analizador: str = "palabra"):
-        if analizador not in ("palabra", "caracter"):
-            raise ValueError("analizador debe ser 'palabra' o 'caracter'")
+        if analizador not in self.ANALIZADORES:
+            raise ValueError(f"analizador debe ser uno de {self.ANALIZADORES}")
         if not 1 <= ngramas[0] <= ngramas[1]:
             raise ValueError("ngramas debe ser (n_min, n_max) con 1 <= n_min <= n_max")
         self.min_frecuencia = min_frecuencia  # descarta palabras rarísimas (ruido, erratas)
@@ -67,7 +70,10 @@ class BolsaDePalabras:
         """Términos de un texto según el analizador elegido."""
         if self.analizador == "caracter":
             return ngramas_caracteres(texto, *self.ngramas)
-        tokens = tokenizar(texto, quitar_vacias=self.quitar_vacias)
+        if self.analizador == "negacion":
+            tokens = tokenizar_negaciones(texto)
+        else:
+            tokens = tokenizar(texto, quitar_vacias=self.quitar_vacias)
         if self.ngramas == (1, 1):
             return tokens
         return ngramas_palabras(tokens, *self.ngramas)

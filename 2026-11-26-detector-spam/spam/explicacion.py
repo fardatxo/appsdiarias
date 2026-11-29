@@ -98,8 +98,9 @@ def _agrupar_por_palabra(vec, texto, contrib_termino):
     return [(p, float(c)) for p, c in por_palabra.items()], sorted(set(desconocidas))
 
 
-def formatear_explicacion(exp: dict, n: int = 12, ancho: int = 24) -> str:
-    """Texto con barras: ████ hacia spam (+), ░░░░ hacia ham (−)."""
+def formatear_explicacion(exp: dict, n: int = 12, ancho: int = 24, clase: str = "spam") -> str:
+    """Texto con barras: ████ hacia la clase 1 (+, spam), ░░░░ hacia la 0 (−, ham).
+    `clase` es el nombre de la clase 1 para la última línea (p. ej. "positivo")."""
     contribs = exp["contribuciones"][:n]
     maximo = max([abs(c) for _, c in contribs] + [abs(exp["constante"]), 1e-9])
     lineas = [f"  {'(punto de partida)':22s} {exp['constante']:+7.2f}"]
@@ -110,7 +111,7 @@ def formatear_explicacion(exp: dict, n: int = 12, ancho: int = 24) -> str:
     resto = exp["contribuciones"][n:]
     if resto:
         lineas.append(f"  {f'(otros {len(resto)})':22s} {sum(c for _, c in resto):+7.2f}")
-    lineas.append(f"  {'= log-odds':22s} {exp['log_odds']:+7.2f}  →  P(spam) = {exp['proba']:.3f}")
+    lineas.append(f"  {'= log-odds':22s} {exp['log_odds']:+7.2f}  →  P({clase}) = {exp['proba']:.3f}")
     if exp["desconocidos"]:
         lineas.append("  Sin peso (no vistas al entrenar): " + ", ".join(exp["desconocidos"][:10]))
     return "\n".join(lineas)

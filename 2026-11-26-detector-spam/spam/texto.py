@@ -62,3 +62,38 @@ def tokenizar(texto: str, quitar_vacias: bool = True) -> list[str]:
         tokens = [t for t in tokens if t not in PALABRAS_VACIAS]
     # Palabras de una sola letra casi nunca aportan (salvo la exclamación).
     return [t for t in tokens if len(t) > 1 or t == "!"]
+
+
+# --- Negaciones (día 4, análisis de sentimiento) ---------------------------
+
+# Palabras que dan la vuelta al significado de lo que viene detrás.
+NEGADORES = frozenset({"no", "nunca", "jamas", "ni", "tampoco", "nada", "ningun", "ninguna"})
+PREFIJO_NEGACION = "no_"
+# Los signos de puntuación y ciertas conjunciones cierran el alcance de una negación:
+# en "no es caro, es genial" el "no" no afecta a "genial".
+_RE_FIN_ORACION = re.compile(r"[.,;:!?¡¿()]|\b(?:pero|aunque|sino)\b")
+
+
+def tokenizar_negaciones(texto: str, ventana: int = 3) -> list[str]:
+    """Tokeniza marcando las palabras negadas: "no me gustó" -> ['no', 'no_gusto'].
+
+    Con la bolsa de palabras normal, "me gustó" y "no me gustó" comparten la palabra
+    "gusto" y solo se diferencian por un "no" que también sale en reseñas buenas
+    ("no está mal"). Marcando las `ventana` palabras siguientes a un negador (hasta el
+    final de la frase), "gusto" y "no_gusto" pasan a ser términos distintos y el
+    modelo puede aprender que significan lo contrario. Es el truco clásico de Das &
+    Chen (2001) para análisis de sentimiento con bolsa de palabras.
+    """
+    tokens = []
+    for frase in _RE_FIN_ORACION.split(normalizar(texto)):
+        restantes = 0  # cuántas palabras más quedan dentro del alcance de la negación
+        for token in tokenizar(frase):
+            if token in NEGADORES:
+                tokens.append(token)
+                restantes = ventana
+            elif restantes > 0:
+                tokens.append(PREFIJO_NEGACION + token)
+                restantes -= 1
+            else:
+                tokens.append(token)
+    return tokens

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detector de spam y sentimiento</title>
+<style>
+  :root {
+    --fondo: #f6f7f9; --tarjeta: #fff; --texto: #1d2330; --suave: #667085; --borde: #d9dde5;
+    --acento: #3b5bdb; --clase1: #c92a2a; --clase0: #1c7ed6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #14171c; --tarjeta: #1d2128; --texto: #e7e9ee; --suave: #98a2b3; --borde: #333a45;
+      --acento: #748ffc; --clase1: #ff6b6b; --clase0: #4dabf7;
+    }
+  }
+  /* En reseñas la clase 1 es «positivo»: verde en vez de rojo. */
+  body[data-tarea="sentimiento"] { --clase1: #2f9e44; --clase0: #e8590c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--fondo); color: var(--texto); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--suave); margin: 0 0 20px; }
+  .pestanas { display: flex; gap: 8px; margin-bottom: 12px; }
+  .pestanas button { flex: 1; padding: 10px; border: 1px solid var(--borde); background: var(--tarjeta);
+    color: var(--texto); border-radius: 8px; cursor: pointer; font: inherit; }
+  .pestanas button.activa { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); font-weight: 600; }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  textarea { width: 100%; min-height: 96px; padding: 10px; font: inherit; border-radius: 8px;
+    border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); resize: vertical; }
+  .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .ejemplos button { font-size: .85rem; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--borde);
+    background: transparent; color: var(--suave); cursor: pointer; }
+  .boton { padding: 9px 18px; border: 0; border-radius: 8px; background: var(--acento); color: #fff;
+    font: inherit; font-weight: 600; cursor: pointer; }
+  label { color: var(--suave); font-size: .9rem; }
+  .veredicto { font-size: 1.3rem; font-weight: 700; }
+  .medidor { display: flex; justify-content: flex-end; height: 12px; border-radius: 6px; background: var(--clase0); overflow: hidden; margin: 8px 0 4px; }
+  .medidor div { height: 100%; background: var(--clase1); transition: width .3s; }
+  .leyenda { display: flex; justify-content: space-between; font-size: .8rem; color: var(--suave); }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .92rem; }
+  td { padding: 3px 4px; vertical-align: middle; }
+  td.t { width: 34%; word-break: break-word; font-family: ui-monospace, monospace; }
+  td.v { width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
+  .barra { height: 10px; border-radius: 3px; }
+  .nota { color: var(--suave); font-size: .85rem; }
+  .error { color: var(--clase1); }
+</style>
+</head>
+<body data-tarea="spam">
+<main>
+  <h1>Detector de spam y sentimiento</h1>
+  <p class="sub">PLN hecho a mano con numpy: bolsa de palabras, TF-IDF, Naive Bayes y regresión logística.
+    Cada predicción se explica término a término.</p>
+
+  <div class="pestanas" role="tablist">
+    <button data-tarea="spam" class="activa">📱 SMS: ¿spam?</button>
+    <button data-tarea="sentimiento">⭐ Reseña: ¿positiva?</button>
+  </div>
+
+  <div class="tarjeta">
+    <textarea id="texto" aria-label="Texto a analizar"></textarea>
+    <div class="fila ejemplos" id="ejemplos"></div>
+    <div class="fila">
+      <button class="boton" id="analizar">Analizar</button>
+      <label>umbral <input type="range" id="umbral" min="0.05" max="0.95" step="0.05" value="0.5">
+        <span id="valorUmbral">0.50</span></label>
+    </div>
+  </div>
+
+  <div class="tarjeta" id="resultado" hidden>
+    <div class="veredicto" id="veredicto"></div>
+    <div class="medidor"><div id="relleno"></div></div>
+    <div class="leyenda"><span id="ley0"></span><span id="probaTxt"></span><span id="ley1"></span></div>
+    <table id="tabla"></table>
+    <p class="nota" id="notaDesconocidos"></p>
+  </div>
+
+  <p class="nota" id="info"></p>
+</main>
+<script>
+const EJEMPLOS = {
+  spam: [
+    "¿Quedamos a las 7 en el bar de siempre?",
+    "ENHORABUENA has ganado un iPhone 16, reclámalo GRATIS en www.premios-ya.com",
+    "Hola mamá, se me ha roto el móvil, este es mi número nuevo",
+    "Tu paquete está retenido, paga 1,99€ en entrega-paquete.com",
+    "Has ganadoo un premiio graatis",
+  ],
+  sentimiento: [
+    "La comida es excelente, repetiremos seguro.",
+    "No lo recomiendo, la batería es horrible.",
+    "La historia no es mala, todo lo contrario.",
+    "El servicio no fue agradable. No repetiremos.",
+    "No me decepcionó, no tengo ninguna queja.",
+  ],
+};
+let tarea = "spam";
+let info = {};
+const $ = (id) => document.getElementById(id);
+
+function pintarEjemplos() {
+  const caja = $("ejemplos");
+  caja.innerHTML = "";
+  for (const ej of EJEMPLOS[tarea]) {
+    const b = document.createElement("button");
+    b.textContent = ej.length > 38 ? ej.slice(0, 36) + "…" : ej;
+    b.title = ej;
+    b.onclick = () => { $("texto").value = ej; analizar(); };
+    caja.appendChild(b);
+  }
+  $("texto").placeholder = tarea === "spam" ? "Escribe o pega un SMS…" : "Escribe una reseña…";
+}
+
+function pintarInfo() {
+  const m = info[tarea];
+  if (!m) return;
+  const t = m.metricas_test || {};
+  $("info").textContent = `Modelo: ${m.modelo} · ${m.representacion} · entrenado con ${m.n_textos} textos. ` +
+    `En test (25 % apartado): exactitud ${(t.exactitud ?? 0).toFixed(3)}, F1 ${(t.f1 ?? 0).toFixed(3)}.`;
+}
+
+async function analizar() {
+  const texto = $("texto").value.trim();
+  if (!texto) return;
+  const res = await fetch("/api/analizar", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tarea, texto, umbral: Number($("umbral").value) }),
+  });
+  const datos = await res.json();
+  $("resultado").hidden = false;
+  if (!res.ok) {
+    $("veredicto").innerHTML = `<span class="error">${datos.error}</span>`;
+    $("tabla").innerHTML = "";
+    return;
+  }
+  pintarResultado(datos);
+}
+
+function pintarResultado(d) {
+  const [e0, e1] = d.etiquetas;
+  const es1 = d.etiqueta === e1;
+  $("veredicto").textContent = es1 ? `→ ${e1.toUpperCase()}` : `→ ${e0}`;
+  $("veredicto").style.color = es1 ? "var(--clase1)" : "var(--clase0)";
+  $("relleno").style.width = (d.proba * 100).toFixed(1) + "%";
+  $("ley0").textContent = e0;
+  $("ley1").textContent = e1;
+  $("probaTxt").textContent = `P(${e1}) = ${d.proba.toFixed(3)}`;
+
+  // Barras de contribución: cada término suma (hacia la clase 1) o resta log-odds.
+  const filas = [["(punto de partida)", d.constante], ...d.contribuciones.map((c) => [c.termino, c.valor])];
+  const max = Math.max(1e-9, ...filas.map(([, v]) => Math.abs(v)));
+  const tabla = $("tabla");
+  tabla.innerHTML = "";
+  for (const [termino, v] of filas) {
+    const tr = tabla.insertRow();
+    tr.insertCell().textContent = termino;
+    tr.cells[0].className = "t";
+    const celdaV = tr.insertCell();
+    celdaV.className = "v";
+    celdaV.textContent = (v >= 0 ? "+" : "") + v.toFixed(2);
+    const barra = document.createElement("div");
+    barra.className = "barra";
+    barra.style.width = (Math.abs(v) / max * 100).toFixed(1) + "%";
+    barra.style.background = v >= 0 ? "var(--clase1)" : "var(--clase0)";
+    tr.insertCell().appendChild(barra);
+  }
+  const total = tabla.insertRow();
+  total.insertCell().textContent = "= log-odds";
+  total.insertCell().textContent = d.log_odds.toFixed(2);
+  total.cells[1].className = "v";
+  $("notaDesconocidos").textContent = d.desconocidos.length
+    ? "Sin peso (no vistas al entrenar): " + d.desconocidos.join(", ") : "";
+}
+
+document.querySelectorAll(".pestanas button").forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll(".pestanas button").forEach((x) => x.classList.remove("activa"));
+    b.classList.add("activa");
+    tarea = b.dataset.tarea;
+    document.body.dataset.tarea = tarea;
+    $("texto").value = "";
+    $("resultado").hidden = true;
+    pintarEjemplos();
+    pintarInfo();
+  };
+});
+$("analizar").onclick = analizar;
+$("texto").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) analizar(); });
+$("umbral").oninput = () => {
+  $("valorUmbral").textContent = Number($("umbral").value).toFixed(2);
+  if ($("texto").value.trim()) analizar();
+};
+
+pintarEjemplos();
+fetch("/api/info").then((r) => r.json()).then((d) => { info = d; pintarInfo(); });
+</script>
+</body>
+</html>

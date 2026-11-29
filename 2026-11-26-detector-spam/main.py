@@ -9,6 +9,10 @@ Uso:
     python main.py validar [--modelo ...] [--repr ...] [--k 5] [--valores 0.1 1 10] [--grafica]
     python main.py curvas [--precision-min 0.99] [--grafica]
     python main.py explicar "texto del mensaje" [...] [--modelo ...] [--repr ...] [--n 12]
+    python main.py entrenar [--tarea spam|sentimiento] [--modelo ...] [--repr ...] [--salida f.json]
+    python main.py predecir --cargar modelos/spam.json "texto" [...]   # sin reentrenar
+    python main.py sentimiento generar|evaluar|predecir [...]          # segundo caso de uso
+    python main.py web [--puerto 8000]                                 # demo en el navegador
 """
 
 import argparse
@@ -28,6 +32,10 @@ from spam.experimentos import (MODELOS, REPRESENTACIONES, comparar, entrenar, fo
 from spam.explicacion import explicar, formatear_explicacion
 from spam.logistica import RegresionLogistica
 from spam.metricas import formatear_informe, informe
+from spam.persistencia import cargar_modelo, guardar_modelo
+from spam.sentimiento import (PARES_PRUEBA, RUTA_RESENAS, comparar_sentimiento, generar_resenas,
+                              guardar_resenas)
+from spam.tareas import TAREAS, cargar_datos, entrenar_tarea, ruta_modelo
 from spam.texto import tokenizar
 
 CARPETA_GRAFICAS = Path(__file__).resolve().parent / "graficas"
@@ -119,31 +127,45 @@ def cmd_evaluar(args):
         print(f"\nGráfica guardada en {ruta}")
 
 
-def cmd_predecir(args):
+def modelo_para_predecir(args):
+    """Con --cargar usa un modelo guardado (instantáneo); si no, entrena con todos los
+    datos del CSV. Devuelve (vec, modelo, etiquetas)."""
+    if getattr(args, "cargar", None):
+        vec, modelo, meta = cargar_modelo(args.cargar)
+        return vec, modelo, tuple(meta.get("etiquetas", ETIQUETAS))
     textos, y = cargar_csv(Path(args.csv))
     vec, modelo = entrenar_modelo(textos, y, args)  # usa todos los datos
+    return vec, modelo, ETIQUETAS
+
+
+def cmd_predecir(args):
+    vec, modelo, etiquetas = modelo_para_predecir(args)
     proba = modelo.predecir_proba(vec.transformar(args.mensajes))[:, 1]
+    ancho = max(len(e) for e in etiquetas)
     for texto, p in zip(args.mensajes, proba):
-        etiqueta = "SPAM" if p >= args.umbral else "ham "
-        print(f"[{etiqueta}] P(spam) = {p:.3f}  ·  {texto}")
+        etiqueta = etiquetas[1].upper() if p >= args.umbral else etiquetas[0]
+        print(f"[{etiqueta:{ancho}s}] P({etiquetas[1]}) = {p:.3f}  ·  {texto}")
         conocidas = [t for t in vec.terminos(texto) if t in vec.vocabulario]
-        if args.repr == "tfidf-caracteres":  # demasiados trozos para listarlos todos
+        if getattr(vec, "bolsa", vec).analizador == "caracter":  # demasiados trozos
             print(f"         términos conocidos: {len(conocidas)}")
         else:
             print(f"         términos usados: {' | '.join(conocidas) or '(ninguno conocido)'}")
 
 
 def cmd_explicar(args):
-    textos, y = cargar_csv(Path(args.csv))
-    vec, modelo = entrenar_modelo(textos, y, args)  # usa todos los datos, como predecir
-    print(f"Modelo: {MODELOS[args.modelo][0]} · Representación: {REPRESENTACIONES[args.repr][0]}")
-    print("Contribución de cada término a los log-odds = log(P(spam) / P(ham)); "
-          "█ empuja a spam, ░ a ham.")
+    vec, modelo, (e0, e1) = modelo_para_predecir(args)
+    if args.cargar:
+        print(f"Modelo cargado de {args.cargar}")
+    else:
+        print(f"Modelo: {MODELOS[args.modelo][0]} · "
+              f"Representación: {REPRESENTACIONES[args.repr][0]}")
+    print(f"Contribución de cada término a los log-odds = log(P({e1}) / P({e0})); "
+          f"█ empuja a {e1}, ░ a {e0}.")
     for texto in args.mensajes:
         exp = explicar(vec, modelo, texto)
-        etiqueta = "SPAM" if exp["proba"] >= args.umbral else "ham"
+        etiqueta = e1.upper() if exp["proba"] >= args.umbral else e0
         print(f"\n«{texto}»  →  {etiqueta}")
-        print(formatear_explicacion(exp, n=args.n))
+        print(formatear_explicacion(exp, n=args.n, clase=e1))
 
 
 def _nombre_param(modelo: str) -> str:
@@ -264,6 +286,127 @@ def cmd_comparar(args):
     if args.grafica:
         ruta = guardar_grafica_comparacion(filas)
         print(f"\nGráfica guardada en {ruta}")
+
+
+def cmd_entrenar(args):
+    """Entrena con todos los datos de la tarea y guarda el modelo en JSON."""
+    vec, modelo, meta = entrenar_tarea(args.tarea, representacion=args.repr, modelo=args.modelo,
+                                       alfa=args.alfa, C=args.C)
+    ruta = guardar_modelo(args.salida or ruta_modelo(args.tarea), vec, modelo, meta)
+    t = meta["metricas_test"]
+    print(f"Tarea: {args.tarea} ({TAREAS[args.tarea]['descripcion']}) · "
+          f"{MODELOS[meta['modelo']][0]} · {REPRESENTACIONES[meta['representacion']][0]}")
+    print(f"Métricas en test (25 % apartado antes de entrenar): exactitud {t['exactitud']:.3f}, "
+          f"precisión {t['precision']:.3f}, recall {t['recall']:.3f}, F1 {t['f1']:.3f}")
+    print(f"Modelo final entrenado con los {meta['n_textos']} textos y guardado en {ruta} "
+          f"({ruta.stat().st_size / 1024:.0f} KB, {len(vec.vocabulario)} términos)")
+
+
+def cmd_sentimiento(args):
+    """Segundo caso de uso: el mismo pipeline aplicado a reseñas."""
+    if args.accion == "generar":
+        resenas = generar_resenas(n=args.n, semilla=args.semilla_datos)
+        guardar_resenas(resenas, RUTA_RESENAS)
+        n_pos = sum(e == "positivo" for _, e in resenas)
+        print(f"Generadas {len(resenas)} reseñas ({n_pos} positivas, {len(resenas) - n_pos} "
+              f"negativas) en {RUTA_RESENAS}")
+        return
+
+    if args.accion == "predecir":
+        if not args.textos:
+            raise ValueError("Escribe al menos una reseña entre comillas")
+        if args.cargar:
+            vec, modelo, _ = cargar_modelo(args.cargar)
+        else:
+            vec, modelo, _ = entrenar_tarea("sentimiento", representacion=args.repr,
+                                            modelo=args.modelo, alfa=args.alfa, C=args.C)
+        for texto in args.textos:
+            exp = explicar(vec, modelo, texto)
+            etiqueta = "POSITIVO" if exp["proba"] >= 0.5 else "negativo"
+            print(f"\n«{texto}»  →  {etiqueta}")
+            print(formatear_explicacion(exp, n=12, clase="positivo"))
+        return
+
+    # evaluar
+    textos, y = cargar_datos("sentimiento")
+    tx_train, tx_test, y_train, y_test = dividir_train_test(textos, y, prop_test=args.test,
+                                                            semilla=args.semilla)
+    filas, n_neg = comparar_sentimiento(tx_train, y_train, tx_test, y_test, alfa=args.alfa, C=args.C)
+    print(f"Reseñas: {len(textos)} ({y.mean():.0%} positivas) · train {len(tx_train)} · "
+          f"test {len(tx_test)} ({n_neg} con alguna negación)")
+    print(f"«pares» = acierto en {len(PARES_PRUEBA)} frases escritas a mano en parejas "
+          "(«Lo recomiendo» / «No lo recomiendo»…)\n")
+    cab = (f"{'representación':18s} {'modelo':10s} {'términos':>8s} {'exact.':>7s} {'F1':>6s} "
+           f"{'con neg.':>8s} {'sin neg.':>8s} {'pares':>6s}")
+    print(cab)
+    print("-" * len(cab))
+    for f in filas:
+        print(f"{f['representacion']:18s} {f['modelo']:10s} {f['terminos']:8d} "
+              f"{f['exactitud']:7.3f} {f['f1']:6.3f} {f['exactitud_con_negacion']:8.3f} "
+              f"{f['exactitud_sin_negacion']:8.3f} {f['pares']:6.3f}")
+
+    # Qué términos ha aprendido el mejor modelo con negaciones
+    vec, mod = entrenar(tx_train, y_train, "bolsa-negaciones", "bayes", alfa=args.alfa)
+    pos, neg = mod.palabras_mas_indicativas(vec.palabras, n=8)
+    print("\nBayes · bolsa-negaciones, términos más positivos: "
+          + ", ".join(f"{p} ({r:+.1f})" for p, r in pos))
+    print("Términos más negativos: " + ", ".join(f"{p} ({r:+.1f})" for p, r in neg))
+
+    if args.grafica:
+        ruta = guardar_grafica_sentimiento(filas)
+        print(f"\nGráfica guardada en {ruta}")
+
+
+def cmd_web(args):
+    from spam.web import cargar_modelos, crear_servidor
+
+    print("Cargando modelos (se entrenan y guardan en modelos/ la primera vez)…")
+    modelos = cargar_modelos()
+    for tarea, (vec, _, meta) in modelos.items():
+        print(f"  {tarea:12s} {meta['modelo']} · {meta['representacion']} · "
+              f"{len(vec.vocabulario)} términos · F1 test {meta['metricas_test']['f1']:.3f}")
+    servidor = crear_servidor(args.host, args.puerto, modelos)
+    print(f"\nDemo en http://{args.host}:{servidor.server_address[1]}  (Ctrl+C para parar)")
+    try:
+        servidor.serve_forever()
+    except KeyboardInterrupt:
+        print("\nServidor parado.")
+    finally:
+        servidor.server_close()
+
+
+def guardar_grafica_sentimiento(filas) -> Path:
+    """Exactitud en reseñas con y sin negación, por representación (solo Naive Bayes y
+    logística sobre bolsa / bolsa con negaciones, para que se lea fácil)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    elegidas = [f for f in filas if f["representacion"] in ("bolsa", "bolsa-negaciones",
+                                                             "tfidf", "tfidf-negaciones")]
+    etiquetas = [f"{f['representacion']}\n{f['modelo']}" for f in elegidas]
+    x = np.arange(len(elegidas))
+    fig, ax = plt.subplots(figsize=(8, 4), dpi=90)
+    ax.bar(x - 0.27, [f["exactitud_sin_negacion"] for f in elegidas], 0.27,
+           label="reseñas sin negación", color="#2e86c1")
+    ax.bar(x, [f["exactitud_con_negacion"] for f in elegidas], 0.27,
+           label="reseñas con negación", color="#e67e22")
+    ax.bar(x + 0.27, [f["pares"] for f in elegidas], 0.27, label="pares escritos a mano",
+           color="#8e44ad")
+    ax.set_xticks(x, etiquetas, fontsize=7)
+    ax.set_ylim(0.4, 1.12)
+    ax.set_yticks(np.arange(0.4, 1.01, 0.1))
+    ax.set_ylabel("exactitud")
+    ax.set_title("Análisis de sentimiento: efecto de marcar las negaciones")
+    ax.legend(loc="upper center", fontsize=8, ncol=3)
+    ax.grid(axis="y", alpha=0.3)
+    fig.tight_layout()
+    CARPETA_GRAFICAS.mkdir(exist_ok=True)
+    ruta = CARPETA_GRAFICAS / "sentimiento_negaciones.png"
+    fig.savefig(ruta)
+    plt.close(fig)
+    return ruta
 
 
 def guardar_grafica_palabras(palabras_spam, palabras_ham) -> Path:
@@ -452,10 +595,15 @@ def crear_parser() -> argparse.ArgumentParser:
         sp.add_argument("--umbral", type=float, default=0.5,
                         help="P(spam) a partir de la cual se marca como spam")
 
+    def opcion_cargar(sp):
+        sp.add_argument("--cargar", metavar="JSON",
+                        help="usa un modelo guardado con «entrenar» en vez de entrenar uno")
+
     pr = sub.add_parser("predecir", help="clasifica mensajes nuevos")
     pr.add_argument("mensajes", nargs="+")
     opciones_modelo(pr)
     opcion_umbral(pr)
+    opcion_cargar(pr)
     pr.set_defaults(func=cmd_predecir)
 
     ex = sub.add_parser("explicar", help="desglosa qué palabras deciden la predicción")
@@ -463,7 +611,36 @@ def crear_parser() -> argparse.ArgumentParser:
     opciones_modelo(ex)
     opcion_umbral(ex)
     ex.add_argument("--n", type=int, default=12, help="términos a mostrar")
+    opcion_cargar(ex)
     ex.set_defaults(func=cmd_explicar)
+
+    en = sub.add_parser("entrenar", help="entrena con todos los datos y guarda el modelo en JSON")
+    en.add_argument("--tarea", choices=list(TAREAS), default="spam")
+    en.add_argument("--modelo", choices=list(MODELOS), help="por defecto, el de la tarea")
+    en.add_argument("--repr", choices=list(REPRESENTACIONES), help="por defecto, la de la tarea")
+    en.add_argument("--alfa", type=float, help="suavizado de Laplace (Bayes)")
+    en.add_argument("--C", type=float, help="inversa de la regularización L2 (logística)")
+    en.add_argument("--salida", help="ruta del JSON (por defecto modelos/<tarea>.json)")
+    en.set_defaults(func=cmd_entrenar)
+
+    se = sub.add_parser("sentimiento", help="análisis de sentimiento de reseñas (día 4)")
+    se.add_argument("accion", choices=["generar", "evaluar", "predecir"])
+    se.add_argument("textos", nargs="*", help="reseñas para «predecir»")
+    se.add_argument("--modelo", choices=list(MODELOS), default="bayes")
+    se.add_argument("--repr", choices=list(REPRESENTACIONES), default="bolsa-negaciones")
+    se.add_argument("--alfa", type=float, default=1.0)
+    se.add_argument("--C", type=float, default=10.0)
+    se.add_argument("--n", type=int, default=1000, help="reseñas a generar")
+    se.add_argument("--semilla-datos", type=int, default=7, help="semilla del generador")
+    se.add_argument("--cargar", metavar="JSON", help="modelo guardado para «predecir»")
+    se.add_argument("--grafica", action="store_true", help="guarda un PNG en «evaluar»")
+    opciones_division(se)
+    se.set_defaults(func=cmd_sentimiento)
+
+    w = sub.add_parser("web", help="demo en el navegador (http.server)")
+    w.add_argument("--host", default="127.0.0.1")
+    w.add_argument("--puerto", type=int, default=8000)
+    w.set_defaults(func=cmd_web)
 
     v = sub.add_parser("validar", help="validación cruzada y búsqueda de alfa / C")
     opciones_modelo(v)

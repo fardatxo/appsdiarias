@@ -48,7 +48,12 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   mínima) y comparación en test (comando `curvas`, PNG con ROC + PR); `spam/explicacion.py`
   con el comando `explicar`, que desglosa los log-odds de forma exacta por término (o por
   palabra en el modelo de caracteres); `predecir --umbral`; 19 tests nuevos (57 en total).
-- [ ] **Día 4 (dom 2026-11-29)** — Reutilizar y pulir: guardar/cargar el modelo en JSON,
-  segundo caso de uso (análisis de sentimiento de reseñas generadas), demo web mínima
-  con `http.server` para probar mensajes, más tests y README final con métricas reales
-  y "qué se aprende".
+- [x] **Día 4 (dom 2026-11-29)** — Reutilizar y pulir: `spam/persistencia.py` guarda y
+  carga vectorizador + modelo en JSON legible (predicciones idénticas al bit), comando
+  `entrenar` y `predecir/explicar --cargar`; segundo caso de uso en `spam/sentimiento.py`
+  (1000 reseñas generadas, 16 pares escritos a mano) con **marcado de negaciones**
+  (`no me gustó` → `no`, `no_gusto`): Naive Bayes pasa de 0.876 a 0.988 de exactitud y de
+  9/16 a 16/16 pares (comando `sentimiento generar|evaluar|predecir`, gráfica PNG);
+  demo web con `http.server` (`python main.py web`): API `/api/analizar` con validación y
+  página con pestañas spam/reseñas, umbral y barras de explicación; 38 tests nuevos (95 en
+  total, incluido el servidor HTTP real) y README final con resultados y "qué se aprende".

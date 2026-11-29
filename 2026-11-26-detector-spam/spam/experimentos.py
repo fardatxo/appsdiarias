@@ -25,7 +25,14 @@ REPRESENTACIONES = {
     "tfidf-caracteres": ("TF-IDF de n-gramas de caracteres (2-4)",
                          lambda: VectorizadorTfIdf(sublineal=True, analizador="caracter",
                                                    ngramas=(2, 4))),
+    # Día 4: para análisis de sentimiento ("no me gustó" -> no, no_gusto).
+    "bolsa-negaciones": ("recuentos de palabras con negaciones marcadas",
+                         lambda: BolsaDePalabras(analizador="negacion")),
+    "tfidf-negaciones": ("TF-IDF de palabras con negaciones marcadas",
+                         lambda: VectorizadorTfIdf(sublineal=True, analizador="negacion")),
 }
+# Las cuatro del spam (la tabla de «comparar» del día 2 sigue siendo la misma).
+REPRESENTACIONES_SPAM = ("bolsa", "tfidf", "tfidf-bigramas", "tfidf-caracteres")
 
 MODELOS = {
     "bayes": ("Naive Bayes multinomial", lambda alfa, C: NaiveBayesMultinomial(alfa=alfa)),
@@ -57,7 +64,7 @@ def comparar(tx_train, y_train, tx_test, y_test, alfa=1.0, C=10.0, tx_test_errat
     en esos mensajes "estropeados" para medir la robustez.
     """
     filas = []
-    for nombre_repr in REPRESENTACIONES:
+    for nombre_repr in REPRESENTACIONES_SPAM:
         for nombre_mod in MODELOS:
             inicio = time.perf_counter()
             vec, mod = entrenar(tx_train, y_train, nombre_repr, nombre_mod, alfa=alfa, C=C)
