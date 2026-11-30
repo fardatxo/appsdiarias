@@ -1,0 +1,95 @@
+/* estilos.css — Aspecto del juego (tema oscuro) */
+:root {
+  --fondo: #020617;
+  --panel: #1e293b;
+  --borde: #334155;
+  --texto: #e2e8f0;
+  --suave: #94a3b8;
+  --acento: #22d3ee;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at top, #0f172a, var(--fondo));
+  color: var(--texto);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.cabecera { text-align: center; padding: 16px; }
+.cabecera h1 { margin: 0; letter-spacing: 2px; color: var(--acento); }
+
+.juego {
+  display: flex;
+  gap: 20px;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 0 16px 24px;
+  flex-wrap: wrap;
+}
+
+.marco {
+  position: relative;
+  border: 3px solid var(--borde);
+  border-radius: 6px;
+  line-height: 0;
+}
+
+#tablero { display: block; max-width: 100%; height: auto; }
+
+/* Capa que tapa el tablero en la portada y al terminar */
+.capa {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(2, 6, 23, 0.85);
+  line-height: 1.4;
+  text-align: center;
+  padding: 16px;
+}
+.capa[hidden] { display: none; }
+.capa h2 { margin: 0; }
+.capa p { margin: 0; color: var(--suave); }
+
+.boton {
+  background: var(--acento);
+  color: #0f172a;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 22px;
+  font-size: 1rem;
+  font-weight: bold;
+  cursor: pointer;
+}
+.boton:hover { filter: brightness(1.1); }
+
+.panel { display: flex; flex-direction: column; gap: 12px; width: 200px; }
+
+.caja {
+  background: var(--panel);
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+  padding: 12px;
+}
+.caja h3 { margin: 0 0 8px; font-size: 0.85rem; text-transform: uppercase; color: var(--suave); }
+
+#siguiente { display: block; margin: 0 auto; }
+
+.marcadores div { display: flex; justify-content: space-between; padding: 4px 0; }
+.marcadores span { color: var(--suave); }
+
+.controles ul { margin: 0; padding-left: 0; list-style: none; font-size: 0.85rem; line-height: 1.9; }
+kbd {
+  background: #0f172a;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.8rem;
+}
+.boton:disabled { opacity: 0.5; cursor: default; }
