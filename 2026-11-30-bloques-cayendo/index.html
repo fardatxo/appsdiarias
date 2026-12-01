@@ -14,6 +14,7 @@
   <main class="juego">
     <div class="marco">
       <canvas id="tablero" aria-label="Tablero de juego"></canvas>
+      <div id="aviso" class="aviso" aria-live="polite"></div>
       <div id="capa" class="capa">
         <h2 id="capa-titulo">Bloques Cayendo</h2>
         <p id="capa-texto">Encaja las piezas para completar líneas.</p>
@@ -23,6 +24,10 @@
 
     <aside class="panel">
       <section class="caja">
+        <h3>Reserva <small>(C)</small></h3>
+        <canvas id="reserva" width="120" height="80"></canvas>
+      </section>
+      <section class="caja">
         <h3>Siguiente</h3>
         <canvas id="siguiente" width="120" height="80"></canvas>
       </section>
@@ -31,20 +36,36 @@
         <div><span>Líneas</span><strong id="lineas">0</strong></div>
         <div><span>Nivel</span><strong id="nivel">1</strong></div>
       </section>
+      <button id="boton-pausa" class="boton boton-secundario" disabled>Pausa (P)</button>
       <section class="caja controles">
         <h3>Controles</h3>
         <ul>
-          <li><kbd>←</kbd> <kbd>→</kbd> mover</li>
+          <li><kbd>←</kbd> <kbd>→</kbd> mover (mantén para repetir)</li>
           <li><kbd>↑</kbd> / <kbd>X</kbd> girar · <kbd>Z</kbd> girar al revés</li>
           <li><kbd>↓</kbd> bajar · <kbd>Espacio</kbd> caer</li>
+          <li><kbd>C</kbd> / <kbd>Shift</kbd> reservar pieza</li>
+          <li><kbd>P</kbd> / <kbd>Esc</kbd> pausa</li>
         </ul>
       </section>
     </aside>
   </main>
 
+  <!-- Controles táctiles (se muestran en pantallas táctiles o estrechas) -->
+  <nav class="tactil" aria-label="Controles táctiles">
+    <button data-accion="reservar" aria-label="Reservar">⇄</button>
+    <button data-accion="girarAntihorario" aria-label="Girar al revés">↺</button>
+    <button data-accion="girar" aria-label="Girar">↻</button>
+    <button data-accion="izquierda" aria-label="Izquierda">◀</button>
+    <button data-accion="bajar" aria-label="Bajar">▼</button>
+    <button data-accion="derecha" aria-label="Derecha">▶</button>
+    <button data-accion="caer" aria-label="Caer" class="ancho">⤓ Caer</button>
+    <button data-accion="pausa" aria-label="Pausa">❚❚</button>
+  </nav>
+
   <!-- Scripts clásicos (sin módulos) para que funcione abriendo el fichero directamente -->
   <script src="js/piezas.js"></script>
   <script src="js/motor.js"></script>
+  <script src="js/repetidor.js"></script>
   <script src="js/render.js"></script>
   <script src="js/main.js"></script>
 </body>

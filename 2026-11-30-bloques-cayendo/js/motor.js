@@ -14,6 +14,15 @@
   // Puntos por número de líneas hechas de golpe (se multiplican por el nivel).
   const PUNTOS_LINEAS = [0, 100, 300, 500, 800];
 
+  // Puntos extra (también por nivel): por cada combo seguido y por dejar el tablero vacío.
+  const PUNTOS_COMBO = 50;
+  const PUNTOS_LIMPIO = 2000;
+
+  // "Lock delay": ms que la pieza puede estar apoyada antes de fijarse, y cuántas
+  // veces como máximo se reinicia ese tiempo al moverla (para que no sea infinito).
+  const RETRASO_FIJAR = 500;
+  const MAX_REINICIOS = 15;
+
   // Generador pseudoaleatorio con semilla (mulberry32): mismas semillas → mismas piezas.
   function crearAleatorio(semilla) {
     let a = semilla >>> 0;
@@ -77,6 +86,12 @@
       nivel: 1,
       terminada: false,
       acumulado: 0, // milisegundos acumulados para la gravedad
+      reserva: null, // pieza guardada con "hold"
+      puedeReservar: true, // solo se puede reservar una vez por pieza
+      bloqueo: 0, // ms que lleva la pieza apoyada (lock delay)
+      reinicios: 0, // veces que se ha reiniciado el lock delay con esta pieza
+      combo: -1, // -1 = sin combo; 0 = primera limpieza; 1, 2... = combos
+      ultimoEvento: null, // info de la última limpieza de líneas (para la interfaz)
     };
     sacarPieza(partida);
     return partida;
@@ -84,9 +99,51 @@
 
   // Pone en juego la pieza "próxima" y prepara otra. Si no cabe, fin de partida.
   function sacarPieza(partida) {
-    partida.pieza = nuevaPieza(partida.proxima);
+    ponerPieza(partida, partida.proxima);
     partida.proxima = partida.siguienteTipo();
+  }
+
+  // Coloca arriba una pieza del tipo dado y reinicia sus contadores.
+  function ponerPieza(partida, tipo) {
+    partida.pieza = nuevaPieza(tipo);
+    partida.bloqueo = 0;
+    partida.reinicios = 0;
+    partida.acumulado = 0;
     if (!cabe(partida.tablero, partida.pieza)) partida.terminada = true;
+  }
+
+  // ¿Está la pieza apoyada (no puede bajar más)?
+  function enSuelo(partida) {
+    const p = partida.pieza;
+    return !cabe(partida.tablero, { ...p, fila: p.fila + 1 });
+  }
+
+  // Si la pieza está apoyada y el jugador la mueve o gira, le damos más tiempo.
+  function reiniciarBloqueo(partida) {
+    if (partida.reinicios < MAX_REINICIOS && enSuelo(partida)) {
+      partida.bloqueo = 0;
+      partida.reinicios++;
+    }
+  }
+
+  // Posición donde caería la pieza actual (para dibujar la "pieza fantasma").
+  function posicionFantasma(partida) {
+    let p = partida.pieza;
+    if (!p) return null;
+    while (cabe(partida.tablero, { ...p, fila: p.fila + 1 })) p = { ...p, fila: p.fila + 1 };
+    return p;
+  }
+
+  // Reserva ("hold"): guarda la pieza actual y saca la reservada (o la próxima).
+  // Solo se permite una vez hasta que se fije la pieza, para que no se abuse.
+  function reservar(partida) {
+    if (partida.terminada || !partida.puedeReservar) return false;
+    const actual = partida.pieza.tipo;
+    if (partida.reserva === null) sacarPieza(partida);
+    else ponerPieza(partida, partida.reserva);
+    partida.reserva = actual;
+    partida.puedeReservar = false;
+    return true;
   }
 
   // Intenta desplazar la pieza; devuelve true si se ha podido.
@@ -95,6 +152,7 @@
     const prueba = { ...partida.pieza, fila: partida.pieza.fila + dFila, col: partida.pieza.col + dCol };
     if (!cabe(partida.tablero, prueba)) return false;
     partida.pieza = prueba;
+    if (dFila === 0) reiniciarBloqueo(partida);
     return true;
   }
 
@@ -112,6 +170,7 @@
       const prueba = { ...partida.pieza, rotacion, fila: partida.pieza.fila + df, col: partida.pieza.col + dc };
       if (cabe(partida.tablero, prueba)) {
         partida.pieza = prueba;
+        reiniciarBloqueo(partida);
         return true;
       }
     }
@@ -126,9 +185,33 @@
       if (fila < 0) { partida.terminada = true; return 0; }
       tablero[fila][pieza.col + c] = pieza.tipo;
     }
+    // Guardamos cómo estaba el tablero antes de borrar, para animar las líneas.
+    const tableroAntes = tablero.map((f) => f.slice());
+    const filas = filasCompletas(tablero);
+    const puntosAntes = partida.puntos;
     const hechas = borrarLineas(partida);
+    if (hechas > 0) {
+      partida.combo++;
+      if (partida.combo > 0) partida.puntos += PUNTOS_COMBO * partida.combo * partida.nivel;
+      const limpio = partida.tablero.every((f) => f.every((celda) => celda === null));
+      if (limpio) partida.puntos += PUNTOS_LIMPIO * partida.nivel;
+      partida.ultimoEvento = {
+        lineas: hechas, filas, tableroAntes, combo: partida.combo, limpio,
+        puntos: partida.puntos - puntosAntes,
+      };
+    } else {
+      partida.combo = -1;
+    }
+    partida.puedeReservar = true;
     sacarPieza(partida);
     return hechas;
+  }
+
+  // Índices de las filas que están completas.
+  function filasCompletas(tablero) {
+    const filas = [];
+    tablero.forEach((fila, i) => { if (fila.every((c) => c !== null)) filas.push(i); });
+    return filas;
   }
 
   // Elimina las filas completas, baja las de arriba y suma puntos.
@@ -145,11 +228,11 @@
     return hechas;
   }
 
-  // Bajada suave: baja una fila (1 punto). Si no puede, la pieza se fija.
+  // Bajada suave: baja una fila (1 punto). Si ya está apoyada no la fija al
+  // momento: deja que actúe el lock delay, así se puede deslizar por el suelo.
   function bajar(partida) {
     if (partida.terminada) return false;
-    if (mover(partida, 1, 0)) { partida.puntos += 1; return true; }
-    fijar(partida);
+    if (mover(partida, 1, 0)) { partida.puntos += 1; partida.acumulado = 0; return true; }
     return false;
   }
 
@@ -168,22 +251,29 @@
     return Math.max(80, 800 - (nivel - 1) * 70);
   }
 
-  // Avanza el tiempo: aplica la gravedad tantas veces como toque.
+  // Avanza el tiempo: aplica la gravedad y, si la pieza está apoyada,
+  // cuenta el lock delay; cuando se agota, la pieza se fija.
   function avanzar(partida, ms) {
     if (partida.terminada) return;
-    partida.acumulado += ms;
     const intervalo = intervaloGravedad(partida.nivel);
-    while (partida.acumulado >= intervalo && !partida.terminada) {
+    if (enSuelo(partida)) {
+      partida.acumulado = 0;
+      partida.bloqueo += ms;
+      if (partida.bloqueo >= RETRASO_FIJAR) fijar(partida);
+      return;
+    }
+    partida.acumulado += ms;
+    while (partida.acumulado >= intervalo && !enSuelo(partida)) {
       partida.acumulado -= intervalo;
-      if (!mover(partida, 1, 0)) fijar(partida);
+      mover(partida, 1, 0);
     }
   }
 
   const Motor = {
-    ANCHO, ALTO, PUNTOS_LINEAS,
+    ANCHO, ALTO, PUNTOS_LINEAS, PUNTOS_COMBO, PUNTOS_LIMPIO, RETRASO_FIJAR, MAX_REINICIOS,
     crearAleatorio, crearBolsa, crearTablero, crearPartida, nuevaPieza, cabe,
-    mover, izquierda, derecha, girar, bajar, caer, fijar, borrarLineas,
-    intervaloGravedad, avanzar,
+    mover, izquierda, derecha, girar, bajar, caer, fijar, borrarLineas, filasCompletas,
+    intervaloGravedad, avanzar, enSuelo, posicionFantasma, reservar,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Motor;

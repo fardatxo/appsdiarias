@@ -29,10 +29,14 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   con empujes contra la pared, bajada suave y caída instantánea, borrado de líneas con
   puntuación por nivel, gravedad que acelera, fin de partida, dibujo en canvas con vista de
   la siguiente pieza, controles de teclado, 14 tests y README inicial.
-- [ ] **Día 2 (mar 2026-12-01)** — Jugabilidad completa: pieza fantasma (dónde caerá),
+- [x] **Día 2 (mar 2026-12-01)** — Jugabilidad completa: pieza fantasma (dónde caerá),
   reserva de pieza (*hold*), retraso antes de fijar (*lock delay*), pausa con `P`/`Esc`,
   repetición de teclas al mantener pulsado (DAS), combos y bonus por limpiar el tablero,
   animación al borrar líneas y controles táctiles para móvil.
+  *Hecho:* fantasma, reserva con `C`/`Shift`, lock delay de 500 ms con máximo 15 reinicios,
+  bajada suave que ya no fija al instante, pausa (también al cambiar de pestaña), módulo
+  `repetidor.js` para el DAS, combos (+50 × combo × nivel), bonus de tablero limpio
+  (+2000 × nivel), destello de líneas con aviso flotante y botones táctiles. 27 tests.
 - [ ] **Día 3 (mié 2026-12-02)** — Pulido y cierre: pantallas de menú, récords y ajustes
   (nivel inicial, fantasma on/off, sonido), tabla de mejores puntuaciones en `localStorage`,
   efectos de sonido con Web Audio API, estadísticas de la partida, más tests y README final.

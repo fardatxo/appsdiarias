@@ -64,10 +64,12 @@ test('completar una línea la borra y suma 100 puntos en nivel 1', () => {
   // Rellenamos la última fila salvo 4 huecos donde encaja la I horizontal
   const fila = Motor.ALTO - 1;
   for (let c = 0; c < Motor.ANCHO; c++) p.tablero[fila][c] = (c >= 3 && c <= 6) ? null : 'Z';
+  p.tablero[fila - 1][0] = 'Z'; // un bloque suelto para que no cuente como tablero limpio
   const antes = p.puntos;
   Motor.caer(p);
   assert.equal(p.lineas, 1);
-  assert.ok(p.tablero[fila].every((c) => c === null), 'la fila debe quedar vacía');
+  // La fila se ha borrado y el bloque suelto de encima ha bajado a su sitio
+  assert.deepEqual(p.tablero[fila], ['Z', ...Array(Motor.ANCHO - 1).fill(null)]);
   assert.equal(p.puntos - antes - (Motor.ALTO - 2) * 2, 100);
 });
 
@@ -76,6 +78,7 @@ test('cuatro líneas de golpe dan 800 puntos', () => {
   for (let f = Motor.ALTO - 4; f < Motor.ALTO; f++) {
     for (let c = 0; c < Motor.ANCHO; c++) p.tablero[f][c] = c === 0 ? null : 'J';
   }
+  p.tablero[Motor.ALTO - 5][9] = 'J'; // bloque suelto: no es tablero limpio
   p.pieza = Motor.nuevaPieza('I');
   Motor.girar(p, 1); // vertical
   while (Motor.izquierda(p));
