@@ -37,6 +37,11 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   bajada suave que ya no fija al instante, pausa (también al cambiar de pestaña), módulo
   `repetidor.js` para el DAS, combos (+50 × combo × nivel), bonus de tablero limpio
   (+2000 × nivel), destello de líneas con aviso flotante y botones táctiles. 27 tests.
-- [ ] **Día 3 (mié 2026-12-02)** — Pulido y cierre: pantallas de menú, récords y ajustes
+- [x] **Día 3 (mié 2026-12-02)** — Pulido y cierre: pantallas de menú, récords y ajustes
   (nivel inicial, fantasma on/off, sonido), tabla de mejores puntuaciones en `localStorage`,
   efectos de sonido con Web Audio API, estadísticas de la partida, más tests y README final.
+  *Hecho:* menú con vistas (menú, récords, ajustes, pausa, fin), módulo `records.js` puro con
+  almacén inyectable (top 10, desempates, nombres saneados, datos corruptos tolerados),
+  ajustes guardados (nivel inicial 1-15, fantasma, sonido y volumen), `sonido.js` con 9
+  efectos sintetizados, estadísticas (tiempo, piezas/min, cuatros, eficiencia, mejor combo),
+  opción de salir al menú desde la pausa, 18 tests nuevos (45 en total) y README final.

@@ -15,10 +15,68 @@
     <div class="marco">
       <canvas id="tablero" aria-label="Tablero de juego"></canvas>
       <div id="aviso" class="aviso" aria-live="polite"></div>
+      <!-- Capa con las pantallas: menú, récords, ajustes, pausa y fin -->
       <div id="capa" class="capa">
-        <h2 id="capa-titulo">Bloques Cayendo</h2>
-        <p id="capa-texto">Encaja las piezas para completar líneas.</p>
-        <button id="boton-jugar" class="boton">Jugar</button>
+        <section id="vista-menu" class="vista">
+          <h2>Bloques Cayendo</h2>
+          <p>Encaja las piezas para completar líneas.</p>
+          <button class="boton" data-ir="jugar">Jugar</button>
+          <button class="boton boton-secundario" data-ir="records">Récords</button>
+          <button class="boton boton-secundario" data-ir="ajustes">Ajustes</button>
+          <p class="mejor" id="mejor-puntuacion"></p>
+        </section>
+
+        <section id="vista-records" class="vista" hidden>
+          <h2>Mejores puntuaciones</h2>
+          <table class="tabla-records">
+            <thead><tr><th>#</th><th>Nombre</th><th>Puntos</th><th>Lín.</th><th>Niv.</th></tr></thead>
+            <tbody id="cuerpo-records"></tbody>
+          </table>
+          <p id="sin-records" class="suave">Todavía no hay récords. ¡Juega una partida!</p>
+          <div class="fila-botones">
+            <button class="boton boton-secundario" data-ir="menu">Volver</button>
+            <button class="boton boton-peligro" id="boton-borrar-records">Borrar</button>
+          </div>
+        </section>
+
+        <section id="vista-ajustes" class="vista" hidden>
+          <h2>Ajustes</h2>
+          <form id="form-ajustes" class="ajustes">
+            <label>Nivel inicial
+              <select name="nivelInicial" id="ajuste-nivel"></select>
+            </label>
+            <label class="casilla"><input type="checkbox" name="fantasma"> Pieza fantasma</label>
+            <label class="casilla"><input type="checkbox" name="sonido"> Sonido</label>
+            <label>Volumen
+              <input type="range" name="volumen" min="0" max="1" step="0.1">
+            </label>
+            <div class="fila-botones">
+              <button type="button" class="boton boton-secundario" data-ir="menu">Volver</button>
+              <button type="submit" class="boton">Guardar</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="vista-pausa" class="vista" hidden>
+          <h2>Pausa</h2>
+          <p>Pulsa P o Esc para seguir.</p>
+          <button class="boton" data-ir="continuar">Continuar</button>
+          <button class="boton boton-secundario" data-ir="abandonar">Salir al menú</button>
+        </section>
+
+        <section id="vista-fin" class="vista" hidden>
+          <h2>Fin de la partida</h2>
+          <dl id="estadisticas" class="estadisticas"></dl>
+          <form id="form-record" class="form-record" hidden>
+            <p class="nuevo-record">¡Nuevo récord! Puesto <strong id="puesto-record"></strong></p>
+            <input id="nombre-record" maxlength="12" placeholder="Tu nombre" autocomplete="off" aria-label="Tu nombre">
+            <button type="submit" class="boton">Guardar</button>
+          </form>
+          <div class="fila-botones">
+            <button class="boton" data-ir="jugar" id="boton-otra">Jugar otra vez</button>
+            <button class="boton boton-secundario" data-ir="menu">Menú</button>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -35,6 +93,8 @@
         <div><span>Puntos</span><strong id="puntos">0</strong></div>
         <div><span>Líneas</span><strong id="lineas">0</strong></div>
         <div><span>Nivel</span><strong id="nivel">1</strong></div>
+        <div><span>Tiempo</span><strong id="tiempo">0:00</strong></div>
+        <div><span>Récord</span><strong id="record">0</strong></div>
       </section>
       <button id="boton-pausa" class="boton boton-secundario" disabled>Pausa (P)</button>
       <section class="caja controles">
@@ -66,6 +126,8 @@
   <script src="js/piezas.js"></script>
   <script src="js/motor.js"></script>
   <script src="js/repetidor.js"></script>
+  <script src="js/records.js"></script>
+  <script src="js/sonido.js"></script>
   <script src="js/render.js"></script>
   <script src="js/main.js"></script>
 </body>

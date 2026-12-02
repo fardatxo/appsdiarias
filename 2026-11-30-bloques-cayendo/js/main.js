@@ -1,5 +1,6 @@
-// main.js — Une motor, dibujo y controles: bucle del juego, pausa, animaciones,
-// teclado con repetición (DAS) y botones táctiles.
+// main.js — Une motor, dibujo y controles: pantallas (menú, récords, ajustes,
+// pausa, fin), bucle del juego, animaciones, sonido, teclado con repetición (DAS)
+// y botones táctiles.
 (function () {
   'use strict';
 
@@ -8,27 +9,34 @@
   const ctx = lienzo.getContext('2d');
   const ctxSiguiente = $('siguiente').getContext('2d');
   const ctxReserva = $('reserva').getContext('2d');
-  const elPuntos = $('puntos');
-  const elLineas = $('lineas');
-  const elNivel = $('nivel');
-  const elAviso = $('aviso');
-  const capa = $('capa');
-  const capaTitulo = $('capa-titulo');
-  const capaTexto = $('capa-texto');
-  const botonJugar = $('boton-jugar');
-  const botonPausa = $('boton-pausa');
+  const el = {
+    puntos: $('puntos'), lineas: $('lineas'), nivel: $('nivel'), tiempo: $('tiempo'),
+    record: $('record'), aviso: $('aviso'), capa: $('capa'), pausa: $('boton-pausa'),
+    mejor: $('mejor-puntuacion'), cuerpoRecords: $('cuerpo-records'), sinRecords: $('sin-records'),
+    formAjustes: $('form-ajustes'), selectNivel: $('ajuste-nivel'), estadisticas: $('estadisticas'),
+    formRecord: $('form-record'), nombreRecord: $('nombre-record'), puestoRecord: $('puesto-record'),
+  };
 
   lienzo.width = Motor.ANCHO * Render.TAM;
   lienzo.height = Motor.ALTO * Render.TAM;
 
   const DURACION_ANIMACION = 300; // ms del destello al borrar líneas
 
-  // Estados posibles: 'portada', 'jugando', 'animando', 'pausa', 'fin'
-  let estado = 'portada';
+  // localStorage puede no existir o lanzar error (modo privado, file:// en algunos navegadores).
+  let almacen = null;
+  try { almacen = window.localStorage; } catch (e) { almacen = null; }
+
+  let ajustes = Records.cargarAjustes(almacen);
+  const sonido = Sonido.crearSonido();
+  sonido.configurar(ajustes);
+
+  // Estados posibles: 'menu', 'jugando', 'animando', 'pausa', 'fin'
+  let estado = 'menu';
   let partida = null;
   let ultimo = 0;
   let animacion = null; // { evento, tiempo }
   let temporizadorAviso = null;
+  let recordPendiente = false; // la partida acabada entra en la tabla y falta el nombre
 
   // Repetición al mantener pulsado: mover a los lados y bajar.
   const repetidor = Repetidor.crearRepetidor({
@@ -37,37 +45,31 @@
     bajar: { retraso: 45, intervalo: 45 },
   });
 
-  // Cada acción del jugador llama a una función del motor.
+  // Cada acción del jugador llama a una función del motor; algunas tienen sonido.
   const ACCIONES = {
-    izquierda: () => Motor.izquierda(partida),
-    derecha: () => Motor.derecha(partida),
+    izquierda: () => Motor.izquierda(partida) && sonido.tocar('mover'),
+    derecha: () => Motor.derecha(partida) && sonido.tocar('mover'),
     bajar: () => Motor.bajar(partida),
-    girar: () => Motor.girar(partida, 1),
-    girarAntihorario: () => Motor.girar(partida, -1),
+    girar: () => Motor.girar(partida, 1) && sonido.tocar('girar'),
+    girarAntihorario: () => Motor.girar(partida, -1) && sonido.tocar('girar'),
     caer: () => Motor.caer(partida),
-    reservar: () => Motor.reservar(partida),
+    reservar: () => Motor.reservar(partida) && sonido.tocar('reservar'),
   };
 
   // Teclas → acciones.
   const TECLAS = {
-    ArrowLeft: 'izquierda',
-    ArrowRight: 'derecha',
-    ArrowDown: 'bajar',
-    ArrowUp: 'girar',
-    KeyX: 'girar',
-    KeyZ: 'girarAntihorario',
-    Space: 'caer',
-    KeyC: 'reservar',
-    ShiftLeft: 'reservar',
-    ShiftRight: 'reservar',
-    KeyP: 'pausa',
-    Escape: 'pausa',
+    ArrowLeft: 'izquierda', ArrowRight: 'derecha', ArrowDown: 'bajar',
+    ArrowUp: 'girar', KeyX: 'girar', KeyZ: 'girarAntihorario', Space: 'caer',
+    KeyC: 'reservar', ShiftLeft: 'reservar', ShiftRight: 'reservar',
+    KeyP: 'pausa', Escape: 'pausa',
   };
+
+  const mejorPuntuacion = () => (Records.cargarRecords(almacen)[0] || { puntos: 0 }).puntos;
 
   // ---------- Dibujo ----------
 
   function pintar() {
-    const opciones = { fantasma: true };
+    const opciones = { fantasma: ajustes.fantasma };
     if (animacion) {
       opciones.animacion = {
         evento: animacion.evento,
@@ -77,19 +79,20 @@
     Render.dibujarTablero(ctx, partida, opciones);
     Render.dibujarMiniatura(ctxSiguiente, partida.proxima);
     Render.dibujarMiniatura(ctxReserva, partida.reserva, !partida.puedeReservar);
-    elPuntos.textContent = partida.puntos;
-    elLineas.textContent = partida.lineas;
-    elNivel.textContent = partida.nivel;
+    el.puntos.textContent = partida.puntos;
+    el.lineas.textContent = partida.lineas;
+    el.nivel.textContent = partida.nivel;
+    el.tiempo.textContent = Records.formatearTiempo(partida.tiempo);
   }
 
   // Mensaje corto encima del tablero ("¡Doble!", "Combo x2"...).
   function avisar(texto) {
-    elAviso.textContent = texto;
-    elAviso.classList.remove('visible');
-    void elAviso.offsetWidth; // fuerza reinicio de la animación CSS
-    elAviso.classList.add('visible');
+    el.aviso.textContent = texto;
+    el.aviso.classList.remove('visible');
+    void el.aviso.offsetWidth; // fuerza reinicio de la animación CSS
+    el.aviso.classList.add('visible');
     clearTimeout(temporizadorAviso);
-    temporizadorAviso = setTimeout(() => elAviso.classList.remove('visible'), 1200);
+    temporizadorAviso = setTimeout(() => el.aviso.classList.remove('visible'), 1200);
   }
 
   const NOMBRES_LINEAS = ['', 'Simple', '¡Doble!', '¡Triple!', '¡CUATRO!'];
@@ -101,31 +104,107 @@
     return `${partes.join(' · ')}  +${ev.puntos}`;
   }
 
-  // ---------- Pantallas ----------
+  // ---------- Pantallas de la capa ----------
 
-  function mostrarCapa(titulo, texto, boton, bloquear = true) {
-    capaTitulo.textContent = titulo;
-    capaTexto.textContent = texto;
-    botonJugar.textContent = boton;
-    capa.hidden = false;
-    // Bloqueamos el botón un momento: si el jugador sigue pulsando Espacio
+  // Muestra una vista de la capa (o ninguna si nombre es null) y enfoca su primer botón.
+  function mostrarVista(nombre, { bloquear = false } = {}) {
+    el.capa.hidden = nombre === null;
+    document.querySelectorAll('.vista').forEach((v) => { v.hidden = v.id !== `vista-${nombre}`; });
+    if (!nombre) return;
+    const vista = $(`vista-${nombre}`);
+    const botones = vista.querySelectorAll('button');
+    // Bloqueamos los botones un momento: si el jugador sigue pulsando Espacio
     // al perder, no queremos que empiece otra partida sin querer.
     if (bloquear) {
-      botonJugar.disabled = true;
-      setTimeout(() => { botonJugar.disabled = false; botonJugar.focus(); }, 700);
+      botones.forEach((b) => { b.disabled = true; });
+      setTimeout(() => {
+        botones.forEach((b) => { b.disabled = false; });
+        if (!recordPendiente) botones[0]?.focus();
+      }, 700);
     } else {
-      botonJugar.focus();
+      const primero = vista.querySelector('input:not([type=checkbox]), button');
+      primero?.focus();
     }
   }
 
-  function empezar() {
-    partida = Motor.crearPartida();
-    animacion = null;
+  function irAlMenu() {
+    estado = 'menu';
+    el.pausa.disabled = true;
     repetidor.soltarTodo();
-    capa.hidden = true;
-    botonJugar.blur();
+    const mejor = mejorPuntuacion();
+    el.mejor.textContent = mejor > 0 ? `Mejor puntuación: ${mejor}` : '';
+    el.record.textContent = mejor;
+    mostrarVista('menu');
+  }
+
+  function verRecords() {
+    const lista = Records.cargarRecords(almacen);
+    el.cuerpoRecords.replaceChildren(...lista.map((r, i) => {
+      const tr = document.createElement('tr');
+      // textContent (no innerHTML) para que un nombre no pueda inyectar HTML
+      for (const valor of [i + 1, r.nombre, r.puntos, r.lineas, r.nivel]) {
+        const td = document.createElement('td');
+        td.textContent = valor;
+        tr.appendChild(td);
+      }
+      return tr;
+    }));
+    el.sinRecords.hidden = lista.length > 0;
+    el.cuerpoRecords.closest('table').hidden = lista.length === 0;
+    mostrarVista('records');
+  }
+
+  function verAjustes() {
+    const f = el.formAjustes.elements;
+    f.nivelInicial.value = ajustes.nivelInicial;
+    f.fantasma.checked = ajustes.fantasma;
+    f.sonido.checked = ajustes.sonido;
+    f.volumen.value = ajustes.volumen;
+    mostrarVista('ajustes');
+  }
+
+  function guardarAjustes() {
+    const f = el.formAjustes.elements;
+    ajustes = Records.guardarAjustes(almacen, {
+      nivelInicial: Number(f.nivelInicial.value),
+      fantasma: f.fantasma.checked,
+      sonido: f.sonido.checked,
+      volumen: Number(f.volumen.value),
+    });
+    sonido.configurar(ajustes);
+    sonido.tocar('girar'); // para oír el volumen elegido
+    irAlMenu();
+  }
+
+  // Rellena la lista de estadísticas de la pantalla final.
+  function mostrarEstadisticas() {
+    const r = Motor.resumen(partida);
+    const filas = [
+      ['Puntos', r.puntos], ['Líneas', r.lineas], ['Nivel', r.nivel],
+      ['Tiempo', Records.formatearTiempo(r.tiempo)], ['Piezas', r.piezas],
+      ['Piezas/min', r.piezasPorMinuto], ['Cuatros', r.cuatros],
+      ['Eficiencia', `${r.eficiencia} %`], ['Mejor combo', r.maxCombo],
+    ];
+    el.estadisticas.replaceChildren(...filas.flatMap(([k, v]) => {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      return [dt, dd];
+    }));
+  }
+
+  // ---------- Partida ----------
+
+  function empezar() {
+    sonido.activar(); // el audio necesita un gesto del usuario para arrancar
+    partida = Motor.crearPartida({ nivelInicial: ajustes.nivelInicial });
+    animacion = null;
+    recordPendiente = false;
+    repetidor.soltarTodo();
+    mostrarVista(null);
+    document.activeElement?.blur();
     estado = 'jugando';
-    botonPausa.disabled = false;
+    el.pausa.disabled = false;
+    el.record.textContent = mejorPuntuacion();
     ultimo = performance.now();
     pintar();
     requestAnimationFrame(bucle);
@@ -135,13 +214,14 @@
     if (estado !== 'jugando' && estado !== 'animando') return;
     estado = 'pausa';
     repetidor.soltarTodo();
-    mostrarCapa('Pausa', 'Pulsa P o Esc para seguir.', 'Continuar', false);
+    sonido.tocar('pausa');
+    mostrarVista('pausa');
   }
 
   function reanudar() {
     if (estado !== 'pausa') return;
-    capa.hidden = true;
-    botonJugar.blur();
+    mostrarVista(null);
+    document.activeElement?.blur();
     estado = animacion ? 'animando' : 'jugando';
     ultimo = performance.now();
     requestAnimationFrame(bucle);
@@ -149,21 +229,46 @@
 
   function terminar() {
     estado = 'fin';
-    botonPausa.disabled = true;
+    el.pausa.disabled = true;
     repetidor.soltarTodo();
-    mostrarCapa('Fin de la partida', `Has hecho ${partida.puntos} puntos y ${partida.lineas} líneas.`, 'Jugar otra vez');
+    sonido.tocar('fin');
+    mostrarEstadisticas();
+    const lista = Records.cargarRecords(almacen);
+    recordPendiente = Records.esRecord(lista, partida.puntos);
+    el.formRecord.hidden = !recordPendiente;
+    if (recordPendiente) {
+      const { posicion } = Records.insertarRecord(lista, { puntos: partida.puntos, lineas: partida.lineas, nivel: partida.nivel });
+      el.puestoRecord.textContent = `#${posicion + 1}`;
+    }
+    mostrarVista('fin', { bloquear: true });
+    if (recordPendiente) el.nombreRecord.focus();
+  }
+
+  function guardarRecord() {
+    if (!recordPendiente) return;
+    const nombre = el.nombreRecord.value;
+    Records.guardarRecord(almacen, { nombre, puntos: partida.puntos, lineas: partida.lineas, nivel: partida.nivel });
+    recordPendiente = false;
+    el.formRecord.hidden = true;
+    el.record.textContent = mejorPuntuacion();
+    verRecords();
   }
 
   // ---------- Acciones y bucle ----------
 
-  // Ejecuta algo sobre la partida y, si ha borrado líneas, lanza la animación.
+  // Ejecuta algo sobre la partida y reacciona a lo que haya pasado:
+  // líneas borradas (animación y sonido), pieza fijada o subida de nivel.
   function conEventos(fn) {
-    const antes = partida.ultimoEvento;
+    const antes = { evento: partida.ultimoEvento, piezas: partida.estadisticas.piezas, nivel: partida.nivel };
     fn();
-    if (partida.ultimoEvento !== antes) {
-      animacion = { evento: partida.ultimoEvento, tiempo: 0 };
+    if (partida.ultimoEvento !== antes.evento) {
+      const ev = partida.ultimoEvento;
+      animacion = { evento: ev, tiempo: 0 };
       estado = 'animando';
-      avisar(textoEvento(partida.ultimoEvento));
+      avisar(textoEvento(ev));
+      sonido.tocar(partida.nivel > antes.nivel ? 'nivel' : ev.lineas === 4 ? 'cuatro' : 'linea');
+    } else if (partida.estadisticas.piezas > antes.piezas) {
+      sonido.tocar('fijar');
     }
   }
 
@@ -181,6 +286,7 @@
 
     if (estado === 'animando') {
       animacion.tiempo += delta;
+      partida.tiempo += delta; // la animación también cuenta como tiempo jugado
       if (animacion.tiempo >= DURACION_ANIMACION) {
         animacion = null;
         estado = 'jugando';
@@ -218,7 +324,10 @@
 
   document.addEventListener('keydown', (e) => {
     const accion = TECLAS[e.code];
-    if (!accion || estado === 'portada' || estado === 'fin') return;
+    // Solo capturamos teclas durante la partida o la pausa (en los menús
+    // el teclado sirve para los botones y el campo del nombre).
+    if (!accion || (estado !== 'jugando' && estado !== 'animando' && estado !== 'pausa')) return;
+    if (estado === 'pausa' && accion !== 'pausa') return;
     e.preventDefault(); // que las flechas y el espacio no muevan la página
     if (e.repeat) return; // la repetición la gestiona el repetidor, no el sistema
     pulsar(accion);
@@ -250,16 +359,40 @@
     boton.addEventListener('contextmenu', (e) => e.preventDefault());
   });
 
-  botonJugar.addEventListener('click', () => {
-    if (estado === 'pausa') reanudar(); else empezar();
-  });
-  botonPausa.addEventListener('click', () => pulsar('pausa'));
+  // ---------- Botones de las pantallas ----------
 
-  // Pintamos un tablero vacío de fondo mientras se muestra la portada.
+  const DESTINOS = {
+    jugar: empezar,
+    records: verRecords,
+    ajustes: verAjustes,
+    menu: irAlMenu,
+    continuar: reanudar,
+    abandonar: () => { partida.terminada = true; partida.pieza = null; pintar(); irAlMenu(); },
+  };
+  document.querySelectorAll('[data-ir]').forEach((boton) => {
+    boton.addEventListener('click', () => DESTINOS[boton.dataset.ir]());
+  });
+
+  $('boton-borrar-records').addEventListener('click', () => {
+    if (window.confirm('¿Borrar todas las puntuaciones?')) {
+      Records.borrarRecords(almacen);
+      verRecords();
+    }
+  });
+
+  el.formAjustes.addEventListener('submit', (e) => { e.preventDefault(); guardarAjustes(); });
+  el.formRecord.addEventListener('submit', (e) => { e.preventDefault(); guardarRecord(); });
+  el.pausa.addEventListener('click', () => pulsar('pausa'));
+
+  // Opciones del selector de nivel inicial (1-15).
+  for (let n = 1; n <= 15; n++) el.selectNivel.add(new Option(`Nivel ${n}`, n));
+
+  // Pintamos un tablero vacío de fondo mientras se muestra el menú.
   partida = Motor.crearPartida({ semilla: 1 });
   partida.pieza = null;
   pintar();
+  irAlMenu();
 
   // Para las pruebas automáticas en el navegador.
-  window.__juego = { estado: () => estado, partida: () => partida };
+  window.__juego = { estado: () => estado, partida: () => partida, ajustes: () => ajustes };
 })();

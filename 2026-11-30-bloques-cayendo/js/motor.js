@@ -76,6 +76,8 @@
   function crearPartida(opciones = {}) {
     const semilla = opciones.semilla ?? Date.now();
     const siguiente = crearBolsa(crearAleatorio(semilla));
+    // Nivel inicial elegido en los ajustes (1-15): se empieza más rápido.
+    const nivelInicial = Math.min(15, Math.max(1, Math.floor(opciones.nivelInicial ?? 1)));
     const partida = {
       tablero: crearTablero(),
       siguienteTipo: siguiente,
@@ -83,7 +85,8 @@
       proxima: siguiente(),
       puntos: 0,
       lineas: 0,
-      nivel: 1,
+      nivel: nivelInicial,
+      nivelInicial,
       terminada: false,
       acumulado: 0, // milisegundos acumulados para la gravedad
       reserva: null, // pieza guardada con "hold"
@@ -92,6 +95,16 @@
       reinicios: 0, // veces que se ha reiniciado el lock delay con esta pieza
       combo: -1, // -1 = sin combo; 0 = primera limpieza; 1, 2... = combos
       ultimoEvento: null, // info de la última limpieza de líneas (para la interfaz)
+      tiempo: 0, // ms jugados (sin contar pausas)
+      // Estadísticas para la pantalla final
+      estadisticas: {
+        piezas: 0, // piezas fijadas
+        porTipo: Object.fromEntries(Piezas.TIPOS.map((t) => [t, 0])),
+        porLineas: [0, 0, 0, 0, 0], // cuántas veces se hicieron 1, 2, 3 o 4 líneas de golpe
+        maxCombo: 0,
+        limpios: 0,
+        reservas: 0,
+      },
     };
     sacarPieza(partida);
     return partida;
@@ -143,6 +156,7 @@
     else ponerPieza(partida, partida.reserva);
     partida.reserva = actual;
     partida.puedeReservar = false;
+    partida.estadisticas.reservas++;
     return true;
   }
 
@@ -186,6 +200,9 @@
       tablero[fila][pieza.col + c] = pieza.tipo;
     }
     // Guardamos cómo estaba el tablero antes de borrar, para animar las líneas.
+    const est = partida.estadisticas;
+    est.piezas++;
+    est.porTipo[pieza.tipo]++;
     const tableroAntes = tablero.map((f) => f.slice());
     const filas = filasCompletas(tablero);
     const puntosAntes = partida.puntos;
@@ -194,7 +211,9 @@
       partida.combo++;
       if (partida.combo > 0) partida.puntos += PUNTOS_COMBO * partida.combo * partida.nivel;
       const limpio = partida.tablero.every((f) => f.every((celda) => celda === null));
-      if (limpio) partida.puntos += PUNTOS_LIMPIO * partida.nivel;
+      if (limpio) { partida.puntos += PUNTOS_LIMPIO * partida.nivel; est.limpios++; }
+      est.porLineas[hechas]++;
+      est.maxCombo = Math.max(est.maxCombo, partida.combo);
       partida.ultimoEvento = {
         lineas: hechas, filas, tableroAntes, combo: partida.combo, limpio,
         puntos: partida.puntos - puntosAntes,
@@ -223,7 +242,7 @@
     if (hechas > 0) {
       partida.puntos += PUNTOS_LINEAS[hechas] * partida.nivel;
       partida.lineas += hechas;
-      partida.nivel = 1 + Math.floor(partida.lineas / 10);
+      partida.nivel = nivelPorLineas(partida.lineas, partida.nivelInicial);
     }
     return hechas;
   }
@@ -246,6 +265,31 @@
     return filas;
   }
 
+  // Nivel según las líneas: se sube cada 10, pero nunca por debajo del nivel inicial.
+  function nivelPorLineas(lineas, nivelInicial = 1) {
+    return Math.max(nivelInicial, 1 + Math.floor(lineas / 10));
+  }
+
+  // Resumen de la partida para la pantalla final (piezas por minuto, eficiencia...).
+  function resumen(partida) {
+    const est = partida.estadisticas;
+    const minutos = partida.tiempo / 60000;
+    const lineasHechas = est.porLineas.reduce((a, n, i) => a + n * i, 0);
+    return {
+      puntos: partida.puntos,
+      lineas: partida.lineas,
+      nivel: partida.nivel,
+      piezas: est.piezas,
+      tiempo: partida.tiempo,
+      piezasPorMinuto: minutos > 0 ? Math.round((est.piezas / minutos) * 10) / 10 : 0,
+      // Porcentaje de líneas que se hicieron de 4 en 4 (la jugada más rentable)
+      eficiencia: lineasHechas > 0 ? Math.round((est.porLineas[4] * 4 * 100) / lineasHechas) : 0,
+      cuatros: est.porLineas[4],
+      maxCombo: est.maxCombo,
+      limpios: est.limpios,
+    };
+  }
+
   // Milisegundos entre cada caída automática según el nivel.
   function intervaloGravedad(nivel) {
     return Math.max(80, 800 - (nivel - 1) * 70);
@@ -255,6 +299,7 @@
   // cuenta el lock delay; cuando se agota, la pieza se fija.
   function avanzar(partida, ms) {
     if (partida.terminada) return;
+    partida.tiempo += ms;
     const intervalo = intervaloGravedad(partida.nivel);
     if (enSuelo(partida)) {
       partida.acumulado = 0;
@@ -273,7 +318,7 @@
     ANCHO, ALTO, PUNTOS_LINEAS, PUNTOS_COMBO, PUNTOS_LIMPIO, RETRASO_FIJAR, MAX_REINICIOS,
     crearAleatorio, crearBolsa, crearTablero, crearPartida, nuevaPieza, cabe,
     mover, izquierda, derecha, girar, bajar, caer, fijar, borrarLineas, filasCompletas,
-    intervaloGravedad, avanzar, enSuelo, posicionFantasma, reservar,
+    intervaloGravedad, avanzar, enSuelo, posicionFantasma, reservar, nivelPorLineas, resumen,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Motor;

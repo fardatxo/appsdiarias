@@ -157,3 +157,39 @@ kbd {
   .marcadores div { gap: 10px; padding: 1px 0; font-size: 0.85rem; }
   #boton-pausa { display: none; }
 }
+
+/* ---------- Día 3: menú, récords, ajustes y estadísticas ---------- */
+.capa { overflow-y: auto; justify-content: safe center; }
+.vista { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 260px; }
+.vista[hidden] { display: none; }
+.vista > .boton { width: 100%; }
+.suave, .mejor { color: var(--suave); font-size: 0.9rem; }
+.mejor { color: #fde047; }
+.fila-botones { display: flex; gap: 8px; width: 100%; }
+.fila-botones .boton { flex: 1; padding: 10px 8px; }
+.boton-peligro { background: #f87171; }
+
+.tabla-records { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.tabla-records[hidden] { display: none; }
+.tabla-records th { color: var(--suave); font-weight: normal; text-align: left; border-bottom: 1px solid var(--borde); }
+.tabla-records td, .tabla-records th { padding: 3px 4px; }
+.tabla-records td:nth-child(n+3), .tabla-records th:nth-child(n+3) { text-align: right; }
+.tabla-records tbody tr:first-child td { color: #fde047; font-weight: bold; }
+.tabla-records td:nth-child(2) { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ajustes { display: flex; flex-direction: column; gap: 12px; width: 100%; text-align: left; }
+.ajustes label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ajustes select, .form-record input {
+  background: #0f172a; color: var(--texto); border: 1px solid var(--borde); border-radius: 6px; padding: 6px 8px; font: inherit;
+}
+.ajustes input[type=range] { width: 110px; accent-color: var(--acento); }
+.ajustes .casilla { justify-content: flex-start; }
+.ajustes input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--acento); }
+
+.estadisticas { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; margin: 0; width: 100%; font-size: 0.9rem; }
+.estadisticas dt { color: var(--suave); }
+.estadisticas dd { margin: 0; text-align: right; font-weight: bold; }
+.form-record { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; justify-content: center; }
+.form-record[hidden] { display: none; }
+.form-record input { flex: 1; min-width: 0; }
+.nuevo-record { width: 100%; margin: 0; color: #fde047; font-weight: bold; }
