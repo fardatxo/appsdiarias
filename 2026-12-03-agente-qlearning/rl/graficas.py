@@ -62,3 +62,27 @@ def mapa_valores(entorno, agente, ruta, titulo="Valor de cada casilla y polític
     fig.tight_layout()
     fig.savefig(ruta, dpi=80)
     plt.close(fig)
+
+
+def curvas_comparadas(resultados, ruta, ventana=20, titulo="Comparación", recorte=None):
+    """Recompensa por episodio (media de las semillas ± desviación) para cada
+    configuración. `recorte` limita el eje Y por abajo para que se lean bien las
+    curvas cuando hay episodios muy malos al principio."""
+    fig, eje = plt.subplots(figsize=(8, 4))
+    for nombre, r in resultados.items():
+        suaves = np.array([media_movil(c, ventana) for c in r["curvas"]])
+        media, desv = suaves.mean(axis=0), suaves.std(axis=0)
+        x = np.arange(len(media)) + ventana
+        eje.plot(x, media, label=nombre)
+        eje.fill_between(x, media - desv, media + desv, alpha=0.2)
+    if recorte is not None:
+        eje.set_ylim(bottom=recorte)
+    n = len(next(iter(resultados.values()))["curvas"])
+    eje.set_title(f"{titulo} — media de {n} semillas ± desviación (media móvil {ventana})")
+    eje.set_xlabel("episodio")
+    eje.set_ylabel("recompensa por episodio (explorando)")
+    eje.grid(alpha=0.3)
+    eje.legend()
+    fig.tight_layout()
+    fig.savefig(ruta, dpi=80)
+    plt.close(fig)

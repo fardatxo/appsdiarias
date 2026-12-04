@@ -10,7 +10,7 @@ una simple matriz numpy de (n_estados × n_acciones).
 
 import numpy as np
 
-from .mapas import obtener_mapa
+from .mapas import RECOMPENSAS_MAPA, obtener_mapa
 
 # Acciones: índice -> (desplazamiento de fila, desplazamiento de columna)
 ARRIBA, DERECHA, ABAJO, IZQUIERDA = 0, 1, 2, 3
@@ -34,6 +34,8 @@ class Cuadricula:
 
     def __init__(self, filas, max_pasos=100, prob_resbalar=0.0, recompensas=None, semilla=None):
         if isinstance(filas, str):
+            # Por nombre: el mapa puede traer sus propias recompensas.
+            recompensas = dict(RECOMPENSAS_MAPA.get(filas, {}), **(recompensas or {}))
             filas = obtener_mapa(filas)
         anchos = {len(f) for f in filas}
         if len(anchos) != 1:
@@ -112,15 +114,19 @@ class Cuadricula:
         return self.a_estado(self.posicion), recompensa, terminado, truncado
 
     # --- dibujo en texto --------------------------------------------------
-    def dibujar(self, posicion_agente=None, politica=None):
+    def dibujar(self, posicion_agente=None, politica=None, recorrido=None):
         """Devuelve el mapa como texto. Con `politica` (array de acciones por
-        estado) dibuja una flecha en cada casilla libre."""
+        estado) dibuja una flecha en cada casilla libre; con `recorrido` (lista
+        de posiciones) marca con * las casillas por las que pasa el agente."""
+        pisadas = set(recorrido or [])
         lineas = []
         for f, fila in enumerate(self.filas):
             celdas = []
             for c, ch in enumerate(fila):
                 if posicion_agente == (f, c):
                     celdas.append("@")
+                elif (f, c) in pisadas and ch == ".":
+                    celdas.append("*")
                 elif politica is not None and ch in ".S":
                     celdas.append(FLECHAS[int(politica[self.a_estado((f, c))])])
                 else:

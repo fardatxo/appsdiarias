@@ -36,12 +36,27 @@ S.........
 .TTTTTTTT.
 .........G
 """,
+    # El "acantilado" (cliff walking) del libro de Sutton y Barto: el camino más corto
+    # va pegado al borde; un paso en falso cuesta -100. Aquí se ve la diferencia
+    # entre Q-learning (camino arriesgado) y SARSA (camino seguro).
+    "acantilado": """
+............
+............
+............
+STTTTTTTTTTG
+""",
+}
+
+# Recompensas especiales de algunos mapas (el resto usa las de entorno.RECOMPENSAS).
+RECOMPENSAS_MAPA = {
+    "acantilado": {"trampa": -100.0},
 }
 
 DESCRIPCIONES = {
     "pequeno": "5×5 con algunos muros; el camino óptimo son 8 pasos",
     "laberinto": "8×10 con pasillos y callejones sin salida",
     "trampas": "5×10 con filas de trampas; hay que no caerse",
+    "acantilado": "4×12, camino corto al borde del acantilado (-100) o largo y seguro",
 }
 
 

@@ -32,11 +32,17 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   el camino óptimo; CLI `mapas` / `entrenar` / `jugar` (animación en la terminal);
   gráficas de curva de aprendizaje y mapa de valores con la política; 24 tests y README
   inicial.
-- [ ] **Día 2 (vie 2026-12-04)** — On-policy contra off-policy: **SARSA** y **Expected
+- [x] **Día 2 (vie 2026-12-04)** — On-policy contra off-policy: **SARSA** y **Expected
   SARSA**; mapa clásico del **acantilado** (cliff walking) donde se ve que SARSA aprende
   un camino más seguro que Q-learning mientras explora; comando `comparar` que entrena
   varios agentes con varias semillas y muestra media ± desviación; estrategias de
   exploración (epsilon constante, lineal, exponencial y softmax/Boltzmann).
+  ✅ Hecho el 2026-12-04: `rl/exploracion.py` (4 estrategias con interfaz común
+  `elegir` / `probabilidades` / `fin_episodio`), clase base `AgenteTabular` con
+  Q-learning, SARSA (con la acción siguiente reservada) y Expected SARSA, mapa
+  `acantilado` con recompensa −100, `rl/experimentos.py` y comando `comparar`
+  (tabla media ± desviación, camino greedy dibujado y gráfica con banda), `--agente`
+  y `--exploracion` en `entrenar`/`jugar`; 23 tests nuevos (47 en total).
 - [ ] **Día 3 (sáb 2026-12-05)** — La solución "de libro": **iteración de valores** e
   **iteración de política** (programación dinámica con el modelo del entorno, también con
   suelo resbaladizo); comparar la Q aprendida con la óptima (error y % de acciones
