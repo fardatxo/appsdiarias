@@ -3,7 +3,9 @@
 Aprendizaje por refuerzo desde cero en Python: un agente aprende a salir de laberintos
 **probando y equivocándose**, sin que nadie le diga el camino. Todo implementado a mano
 con numpy: entorno, Q-learning, SARSA, Expected SARSA, cuatro estrategias de
-exploración, entrenamiento, evaluación y experimentos con varias semillas.
+exploración, entrenamiento, evaluación y experimentos con varias semillas, y la
+solución exacta por **programación dinámica** (iteración de valores y de política)
+para medir cuánto se acercan los agentes al óptimo.
 
 > Proyecto en curso (bloque de IA, 4 días). Plan y avance diario en [PLAN.md](PLAN.md).
 
@@ -72,6 +74,37 @@ así la siguiente llamada a `elegir_accion(s')` ejecuta justo esa acción.
 | `lineal` | ε baja en recta de 1 a 0.05 en la primera mitad del entrenamiento | — |
 | `softmax` (Boltzmann) | P(a) ∝ exp(Q[s,a] / T): prueba más las acciones "casi buenas" y casi nunca las claramente malas; T baja de 5 a 0.1 | `--temperatura` |
 
+### Programación dinámica: la solución "de libro" (día 3)
+
+Q-learning y SARSA son **model-free**: no saben cómo funciona el mundo, solo ven
+`(s, a, r, s')` al jugar. Pero nuestra cuadrícula la hemos escrito nosotros, así que
+podemos dar el **modelo** completo: `P(s' | s, a)` y la recompensa de cada transición
+(con suelo resbaladizo `p`: la acción elegida con `1 − p` y cada perpendicular con
+`p/2`). Con el modelo se calcula la solución **óptima exacta sin jugar ni un episodio**:
+
+- **Iteración de valores**: repetir la *ecuación de optimalidad de Bellman* en todas las
+  casillas hasta que V deje de cambiar (menos de 1e-8):
+  ```
+  V(s) ← max_a Σ_s' P(s'|s,a) · [ r + γ · V(s') ]
+  ```
+  Cada barrido es una contracción (el error se multiplica como mucho por γ), por eso
+  en la gráfica el error baja en línea recta en escala logarítmica.
+- **Iteración de política**: empezar con una política cualquiera (todo "arriba") y
+  alternar **evaluar** (calcular su V exacta resolviendo el sistema lineal
+  `(I − γ·P_π) V = R_π` con `np.linalg.solve`) y **mejorar** (en cada casilla elegir
+  la acción con mejor Q según esa V). Cuando ninguna casilla cambia, es óptima.
+
+Las dos llegan a la **misma Q*** (diferencia < 1e-7, comprobado en los tests). Con Q*
+como "regla" se mide lo bien que ha aprendido un agente:
+
+- **acierto**: % de casillas donde su mejor acción es una de las óptimas (puede haber
+  empates: varios caminos igual de cortos).
+- **acierto en su camino**: lo mismo solo en las casillas por las que pasa de verdad.
+- **error |Q − Q*|**: error absoluto medio de toda la tabla.
+
+> Aquí no hay límite de pasos (horizonte infinito con descuento), por eso la
+> programación dinámica exige γ < 1.
+
 ## Cómo ejecutarlo
 
 ```bash
@@ -84,7 +117,13 @@ python main.py entrenar --mapa acantilado --agente sarsa --exploracion constante
 python main.py comparar --alfa 0.1 --grafica           # Q-learning vs SARSA vs Expected SARSA en el acantilado
 python main.py comparar --mapa trampas --agentes q-learning \
        --exploraciones exponencial,constante,lineal,softmax --grafica
-python -m pytest -q                                    # 47 tests
+python main.py optimo --mapa acantilado --resbalar 0.2 --grafica   # solución exacta vs Q-learning
+python main.py barrido --parametro alfa --mapa pequeno --resbalar 0.2 --episodios 1000 --grafica
+python main.py barrido --parametro gamma --mapa laberinto --grafica
+python main.py entrenar --mapa trampas --guardar modelos/trampas.json   # guarda la tabla Q
+python main.py jugar --mapa trampas --cargar modelos/trampas.json      # juega sin reentrenar
+python main.py entrenar --mapa trampas --cargar modelos/trampas.json --episodios 0  # solo evalúa
+python -m pytest -q                                    # 73 tests
 ```
 
 Opciones de `entrenar` / `jugar`: `--agente {q-learning,sarsa,expected-sarsa}`,
@@ -92,6 +131,11 @@ Opciones de `entrenar` / `jugar`: `--agente {q-learning,sarsa,expected-sarsa}`,
 `--alfa`, `--gamma`, `--decaimiento`, `--epsilon`, `--temperatura`, `--resbalar`.
 `comparar` acepta las mismas más `--agentes`, `--exploraciones` (listas separadas por
 comas) y `--semillas N` (cuántas repeticiones; por defecto 10, empezando en `--semilla`).
+`barrido` acepta `--parametro {alfa,gamma}`, `--valores 0.1,0.5,0.9`, `--agente`,
+`--exploracion` y `--semillas`. `entrenar` admite `--guardar FICHERO.json` y
+`--cargar FICHERO.json` (sigue entrenando desde esa tabla); `jugar --cargar` anima sin
+entrenar. El JSON lleva la tabla Q, el mapa y los hiperparámetros; si se intenta cargar
+en otro mapa da un error claro. `entrenar` muestra además la comparación con el óptimo.
 
 ## Resultados reales (día 1)
 
@@ -172,6 +216,87 @@ el **coste de aprender**:
 
 ![Exploraciones en trampas](graficas/comparar_exploracion_trampas.png)
 
+## Resultados reales (día 3)
+
+### Solución exacta frente a Q-learning
+
+`python main.py optimo --mapa M [--resbalar 0.2]` — γ = 0.95; Q-learning con 500
+episodios, semilla 42, exploración exponencial:
+
+| Mapa | resbalar | Iter. valores | Iter. política | V*(salida) | Q-learning: acierto | en su camino | V(salida) aprendido |
+|------|---:|---:|---:|---:|---:|---:|---:|
+| pequeño | 0 | 9 | 9 | 7.93 | 100 % | 100 % | 7.93 |
+| pequeño | 0.2 | 44 | 8 | 5.01 | 100 % | 100 % | 6.66 |
+| laberinto | 0 | 19 | 18 | −3.28 | 73 % | 100 % | −3.28 |
+| laberinto | 0.2 | 60 | 13 | −7.32 | 76 % | 94 % | −6.22 |
+| trampas | 0 | 14 | 14 | 1.61 | 97 % | 100 % | 1.61 |
+| trampas | 0.2 | 40 | 9 | −14.17 | 30 % | 57 % | −17.60 |
+| acantilado | 0 | 15 | 15 | 1.61 | 89 % | 100 % | 1.61 |
+| acantilado | 0.2 | 133 | 5 | −9.81 | 81 % | 89 % | −9.58 |
+
+Lo que se aprende de la tabla:
+- La programación dinámica tarda **milisegundos** (unos 20 ms el caso más lento).
+  Iteración de política necesita muchas menos vueltas con suelo resbaladizo (5 contra
+  133 en el acantilado), aunque cada vuelta es más cara (resolver un sistema lineal).
+- En suelo firme Q-learning acierta el **100 % del camino que usa** y su V(salida)
+  coincide con la óptima hasta el segundo decimal. En el resto de casillas (73 % en el
+  laberinto) falla porque **casi nunca pasa por ellas**: no las necesita.
+- Con resbalones es más difícil: en `trampas` solo acierta el 30 %. La política
+  óptima con resbalones **baja por el borde izquierdo** en vez de ir pegada a las
+  trampas, y Q-learning con 500 episodios no lo descubre.
+- En varios mapas resbaladizos el V(salida) aprendido es **mayor** que el óptimo (6.66
+  frente a 5.01 en `pequeño`): es el **sesgo de sobreestimación** de Q-learning, que
+  usa `max` sobre estimaciones con ruido. Se ataca mañana con Double Q-learning.
+- Curiosidad del acantilado resbaladizo: en la salida la acción óptima es `←` (chocar
+  contra el borde). Con `↑` hay un 10 % de resbalar a la derecha… y caer. Con `←` lo
+  único que puede pasar es quedarse o resbalar hacia arriba, que es justo lo que quiere.
+
+![Programación dinámica en el acantilado resbaladizo](graficas/optimo_acantilado_resbalar0.2.png)
+
+### Barrido de α (tasa de aprendizaje)
+
+`python main.py barrido --parametro alfa --mapa pequeno --resbalar 0.2 --episodios 1000`
+— 10 semillas, media ± desviación:
+
+| α | recompensa online | acierto | error \|Q − Q*\| |
+|---:|---:|---:|---:|
+| 0.05 | 6.32 ± 0.29 | 89 % ± 3 % | 5.84 ± 0.15 |
+| 0.1 | 6.46 ± 0.47 | 88 % ± 5 % | 4.15 ± 0.52 |
+| **0.3** | **6.81** ± 0.43 | **95 %** ± 6 % | **1.64** ± 0.73 |
+| 0.5 | 6.47 ± 0.29 | 93 % ± 5 % | 1.79 ± 0.74 |
+| 0.7 | 5.16 ± 0.28 | 90 % ± 8 % | 2.99 ± 0.78 |
+| 0.9 | 3.64 ± 0.48 | 86 % ± 11 % | 4.97 ± 1.35 |
+| 1.0 | 0.70 ± 1.00 | 87 % ± 8 % | 7.28 ± 1.97 |
+
+Forma de **U**: con α pequeño aprende demasiado despacio (no le da tiempo); con α
+grande cada resbalón **sobrescribe** lo aprendido (con α = 1, Q es solo "lo que pasó la
+última vez"). En suelo **firme** no hay ruido y α alto es lo mejor: en el laberinto el
+error baja de 6.70 (α = 0.05) a 3.38 (α = 1) y la recompensa online de −33.5 a −9.4.
+
+![Barrido de alfa](graficas/barrido_alfa_pequeno_resbalar0.2.png)
+
+### Barrido de γ (descuento)
+
+`python main.py barrido --parametro gamma --mapa laberinto` — 10 semillas:
+
+| γ | recompensa online | éxito greedy | acierto | error \|Q − Q*\| |
+|---:|---:|---:|---:|---:|
+| 0.5 | −10.39 ± 0.44 | 100 % | 72 % ± 3 % | 0.13 ± 0.04 |
+| 0.7 | −10.00 ± 0.53 | 100 % | 74 % ± 3 % | 0.42 ± 0.09 |
+| 0.8 | −10.23 ± 0.37 | 100 % | 76 % ± 2 % | 0.72 ± 0.07 |
+| 0.9 | −10.20 ± 0.59 | 100 % | 76 % ± 6 % | 2.02 ± 0.21 |
+| 0.95 | −9.78 ± 0.64 | 100 % | 72 % ± 2 % | 3.80 ± 0.40 |
+| 0.99 | −9.97 ± 0.79 | 100 % | 74 % ± 3 % | 6.35 ± 0.47 |
+
+Cambiar γ **cambia el problema**: cada γ tiene su propia Q* (se calcula una por valor).
+En este laberinto determinista todas encuentran el camino de 18 pasos, porque la
+única forma de dejar de perder −1 por paso es llegar a la meta. El error de Q crece
+con γ porque los valores son más grandes (con γ = 0.5, V ronda −2 en todas partes;
+con 0.99 las diferencias llegan a decenas): **el error absoluto no se puede comparar
+entre γ distintos**, solo dentro del mismo γ. Lección de métricas.
+
+![Barrido de gamma](graficas/barrido_gamma_laberinto.png)
+
 ### Gráficas
 
 Curva de aprendizaje en el laberinto (media móvil de 50 episodios) comparada con el
@@ -187,14 +312,17 @@ más amarillo, más cerca de la meta:
 ## Estructura
 
 ```
-main.py              CLI: mapas, entrenar, jugar, comparar
+main.py              CLI: mapas, entrenar, jugar, comparar, optimo, barrido
 rl/mapas.py          mapas de ejemplo en texto (+ recompensas propias del acantilado)
 rl/entorno.py        Cuadricula: interfaz tipo Gym, muros, trampas, resbalones, dibujo
 rl/exploracion.py    epsilon constante / lineal / exponencial y softmax
 rl/agentes.py        AgenteAleatorio, AgenteTabular y Q-learning, SARSA, Expected SARSA
 rl/entrenamiento.py  entrenar, evaluar, media móvil y BFS del camino óptimo
 rl/experimentos.py   comparar configuraciones con varias semillas (media ± desviación)
-rl/graficas.py       curvas de aprendizaje, mapa de valores y curvas comparadas
+rl/planificacion.py  modelo del entorno, iteración de valores y de política, comparación con Q*
+rl/persistencia.py   guardar y cargar la tabla Q en JSON con sus metadatos
+rl/graficas.py       curvas, mapa de valores, convergencia de la PD y barridos
 tests/test_dia1.py   24 tests (entorno, actualización de Q a mano, CLI…)
 tests/test_dia2.py   23 tests (SARSA y Expected SARSA a mano, exploraciones, acantilado…)
+tests/test_dia3.py   26 tests (Bellman a mano, VI = PI, modelo vs simulación, JSON, CLI…)
 ```

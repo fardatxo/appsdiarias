@@ -81,3 +81,39 @@ def recorrido_greedy(entorno, agente):
     """Camino que sigue el agente sin explorar (para dibujarlo)."""
     *_, recorrido = jugar_episodio(entorno, agente, explorar=False, aprender=False)
     return recorrido
+
+
+# --- barrido de hiperparámetros (día 3) -----------------------------------
+PARAMETROS_BARRIDO = ("alfa", "gamma")
+COLUMNAS_BARRIDO = ["online", "éxito final", "éxito greedy", "acierto", "error Q"]
+
+
+def barrido(mapa, parametro, valores, semillas, episodios, agente="q-learning",
+            exploracion="exponencial", **hiper):
+    """Entrena con cada valor de `parametro` (alfa o gamma) y varias semillas.
+
+    Además de la recompensa, compara la Q aprendida con la Q* óptima calculada por
+    iteración de valores CON EL MISMO gamma (si cambia gamma, cambia el problema y
+    también su solución óptima).
+
+    Devuelve {valor: matriz (semillas × COLUMNAS_BARRIDO)}.
+    """
+    from .planificacion import comparar_con_optimo, iteracion_valores
+
+    if parametro not in PARAMETROS_BARRIDO:
+        raise ValueError(f"Solo se puede barrer: {', '.join(PARAMETROS_BARRIDO)}")
+    resultados = {}
+    for valor in valores:
+        config = dict(hiper, **{parametro: valor})
+        entorno_modelo = Cuadricula(mapa, prob_resbalar=config.get("resbalar", 0.0))
+        q_optima = iteracion_valores(entorno_modelo, gamma=config.get("gamma", 0.95))["q"]
+        filas = []
+        for semilla in semillas:
+            entorno, ag, hist, ev = ejecutar_una(mapa, agente, exploracion, semilla,
+                                                 episodios, **config)
+            cmp = comparar_con_optimo(entorno, ag.q, q_optima)
+            ultimos = slice(-min(100, episodios), None)
+            filas.append([hist["recompensa"].mean(), hist["exito"][ultimos].mean(),
+                          ev["tasa_exito"], cmp["acierto"], cmp["error_q"]])
+        resultados[valor] = np.array(filas)
+    return resultados

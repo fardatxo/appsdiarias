@@ -31,16 +31,25 @@ def curva_aprendizaje(historiales, ruta, ventana=50, titulo="Curva de aprendizaj
     plt.close(fig)
 
 
-def mapa_valores(entorno, agente, ruta, titulo="Valor de cada casilla y política"):
-    """Mapa de calor de V(s) = max_a Q(s,a) con la flecha de la mejor acción."""
-    valores = agente.valores().reshape(entorno.alto, entorno.ancho).astype(float)
-    politica = agente.politica()
+def mapa_valores(entorno, agente, ruta, titulo="Valor de cada casilla y política", q=None,
+                 eje=None):
+    """Mapa de calor de V(s) = max_a Q(s,a) con la flecha de la mejor acción.
+    Se le puede pasar un agente o directamente una tabla `q` (p. ej. la óptima).
+    Con `eje` dibuja dentro de una figura ya creada en vez de guardar un PNG."""
+    if q is None:
+        q = agente.q
+    valores = q.max(axis=1).reshape(entorno.alto, entorno.ancho).astype(float)
+    politica = np.argmax(q, axis=1)
     mascara = np.zeros_like(valores, dtype=bool)
     for f in range(entorno.alto):
         for c in range(entorno.ancho):
             if entorno.filas[f][c] in "#GT":
                 mascara[f, c] = True
-    fig, eje = plt.subplots(figsize=(entorno.ancho * 0.6 + 1.5, entorno.alto * 0.6 + 0.8))
+    propia = eje is None
+    if propia:
+        fig, eje = plt.subplots(figsize=(entorno.ancho * 0.6 + 1.5, entorno.alto * 0.6 + 0.8))
+    else:
+        fig = eje.figure
     imagen = eje.imshow(np.ma.masked_array(valores, mascara), cmap="viridis")
     fig.colorbar(imagen, ax=eje, fraction=0.04)
     for f in range(entorno.alto):
@@ -59,9 +68,10 @@ def mapa_valores(entorno, agente, ruta, titulo="Valor de cada casilla y polític
     eje.set_xticks([])
     eje.set_yticks([])
     eje.set_title(titulo)
-    fig.tight_layout()
-    fig.savefig(ruta, dpi=80)
-    plt.close(fig)
+    if propia:
+        fig.tight_layout()
+        fig.savefig(ruta, dpi=80)
+        plt.close(fig)
 
 
 def curvas_comparadas(resultados, ruta, ventana=20, titulo="Comparación", recorte=None):
@@ -83,6 +93,48 @@ def curvas_comparadas(resultados, ruta, ventana=20, titulo="Comparación", recor
     eje.set_ylabel("recompensa por episodio (explorando)")
     eje.grid(alpha=0.3)
     eje.legend()
+    fig.tight_layout()
+    fig.savefig(ruta, dpi=80)
+    plt.close(fig)
+
+
+def grafica_optimo(entorno, vi, pi, q_aprendida, ruta, titulo=""):
+    """Tres paneles: convergencia de iteración de valores y de política, V* óptimo
+    y V aprendido por el agente (para compararlos a simple vista)."""
+    ancho_mapa = entorno.ancho * 0.55 + 1.2
+    fig, ejes = plt.subplots(1, 3, figsize=(4.2 + 2 * ancho_mapa, entorno.alto * 0.55 + 1.6),
+                             gridspec_kw={"width_ratios": [1.3, 1, 1]})
+    ejes[0].semilogy(np.arange(1, len(vi["deltas"]) + 1),
+                     np.maximum(vi["deltas"], 1e-12), marker=".", label="iteración de valores")
+    ejes[0].set_xlabel("barrido")
+    ejes[0].set_ylabel("mayor cambio de V (escala log)")
+    ejes[0].set_title(f"Convergencia (política: {pi['iteraciones']} mejoras)", fontsize=9)
+    ejes[0].grid(alpha=0.3)
+    mapa_valores(entorno, None, None, titulo="V* óptimo (prog. dinámica)", q=vi["q"], eje=ejes[1])
+    mapa_valores(entorno, None, None, titulo="V aprendido", q=q_aprendida, eje=ejes[2])
+    fig.suptitle(titulo)
+    fig.tight_layout()
+    fig.savefig(ruta, dpi=80)
+    plt.close(fig)
+
+
+def grafica_barrido(resultados, parametro, ruta, titulo=""):
+    """resultados: {valor: matriz semillas × COLUMNAS_BARRIDO} de experimentos.barrido.
+    Dibuja recompensa online, % de acciones óptimas y error de Q frente al valor."""
+    valores = list(resultados)
+    medias = np.array([resultados[v].mean(axis=0) for v in valores])
+    desv = np.array([resultados[v].std(axis=0) for v in valores])
+    paneles = [(0, "recompensa media (online)", 1), (3, "% acciones óptimas", 100),
+               (4, "error medio |Q − Q*|", 1)]
+    fig, ejes = plt.subplots(1, 3, figsize=(12, 3.4))
+    for eje, (col, nombre, escala) in zip(ejes, paneles):
+        eje.errorbar(valores, medias[:, col] * escala, yerr=desv[:, col] * escala,
+                     marker="o", capsize=3)
+        eje.set_xlabel(parametro)
+        eje.set_title(nombre)
+        eje.grid(alpha=0.3)
+    n = len(next(iter(resultados.values())))
+    fig.suptitle(f"Barrido de {parametro} {titulo} — media de {n} semillas ± desviación")
     fig.tight_layout()
     fig.savefig(ruta, dpi=80)
     plt.close(fig)

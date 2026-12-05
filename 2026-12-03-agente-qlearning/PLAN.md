@@ -43,11 +43,19 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   `acantilado` con recompensa −100, `rl/experimentos.py` y comando `comparar`
   (tabla media ± desviación, camino greedy dibujado y gráfica con banda), `--agente`
   y `--exploracion` en `entrenar`/`jugar`; 23 tests nuevos (47 en total).
-- [ ] **Día 3 (sáb 2026-12-05)** — La solución "de libro": **iteración de valores** e
+- [x] **Día 3 (sáb 2026-12-05)** — La solución "de libro": **iteración de valores** e
   **iteración de política** (programación dinámica con el modelo del entorno, también con
   suelo resbaladizo); comparar la Q aprendida con la óptima (error y % de acciones
   iguales); efecto de gamma y alfa (barrido de hiperparámetros con gráfica); guardar y
   cargar la tabla Q en JSON (`--guardar` / `--cargar`).
+  ✅ Hecho el 2026-12-05: `rl/planificacion.py` (modelo P(s'|s,a) del entorno con
+  resbalones, iteración de valores, iteración de política con evaluación exacta por
+  sistema lineal, % de acciones óptimas con empates y error |Q − Q*|), comando
+  `optimo` (las dos soluciones, su convergencia y comparación con un agente),
+  comando `barrido` de alfa o gamma con 10 semillas y gráfica, `rl/persistencia.py`
+  con `--guardar` / `--cargar` (valida que la tabla sea del mismo mapa), `entrenar`
+  compara con el óptimo; 26 tests nuevos (73 en total). Se observa ya el sesgo de
+  sobreestimación de Q-learning con resbalones (V aprendido 6.66 frente a 5.01).
 - [ ] **Día 4 (dom 2026-12-06)** — Un problema más rico y cierre: entorno con **llave y
   puerta** (el estado incluye si llevas la llave, así se ve que el estado no es solo la
   posición); **Double Q-learning** contra el sesgo de sobreestimación; demo web con
