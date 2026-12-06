@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 from .entorno import MOVIMIENTOS  # noqa: E402
-from .entrenamiento import media_movil  # noqa: E402
+from .entrenamiento import estados_alcanzables, media_movil  # noqa: E402
 
 
 def curva_aprendizaje(historiales, ruta, ventana=50, titulo="Curva de aprendizaje"):
@@ -32,18 +32,24 @@ def curva_aprendizaje(historiales, ruta, ventana=50, titulo="Curva de aprendizaj
 
 
 def mapa_valores(entorno, agente, ruta, titulo="Valor de cada casilla y política", q=None,
-                 eje=None):
+                 eje=None, llave=False):
     """Mapa de calor de V(s) = max_a Q(s,a) con la flecha de la mejor acción.
     Se le puede pasar un agente o directamente una tabla `q` (p. ej. la óptima).
-    Con `eje` dibuja dentro de una figura ya creada en vez de guardar un PNG."""
+    Con `eje` dibuja dentro de una figura ya creada en vez de guardar un PNG.
+    En el mapa de la llave, `llave` elige la capa (sin llave / con llave)."""
     if q is None:
         q = agente.q
+    n_pos = entorno.alto * entorno.ancho
+    q = q[n_pos * int(llave): n_pos * (int(llave) + 1)]  # en mapas normales, toda la tabla
     valores = q.max(axis=1).reshape(entorno.alto, entorno.ancho).astype(float)
     politica = np.argmax(q, axis=1)
+    # Se ocultan muros, terminales y casillas a las que no se puede llegar en esta capa.
+    alcanzables = estados_alcanzables(entorno)
     mascara = np.zeros_like(valores, dtype=bool)
     for f in range(entorno.alto):
         for c in range(entorno.ancho):
-            if entorno.filas[f][c] in "#GT":
+            if (entorno.filas[f][c] in "#GT"
+                    or entorno.a_estado((f, c), llave) not in alcanzables):
                 mascara[f, c] = True
     propia = eje is None
     if propia:
@@ -61,8 +67,15 @@ def mapa_valores(entorno, agente, ruta, titulo="Valor de cada casilla y polític
                 eje.add_patch(plt.Rectangle((c - .5, f - .5), 1, 1,
                                             color="#2a9d4a" if ch == "G" else "#c0392b"))
                 eje.text(c, f, ch, ha="center", va="center", color="white", weight="bold")
+            elif mascara[f, c]:
+                eje.add_patch(plt.Rectangle((c - .5, f - .5), 1, 1, color="#ddd"))
+                if ch in "KD":
+                    eje.text(c, f, ch, ha="center", va="center", color="#999", weight="bold")
             else:
-                df, dc = MOVIMIENTOS[int(politica[entorno.a_estado((f, c))])]
+                if ch in "KD":
+                    eje.text(c + 0.3, f - 0.3, ch, ha="center", va="center", color="orange",
+                             weight="bold", fontsize=8)
+                df, dc = MOVIMIENTOS[int(politica[f * entorno.ancho + c])]
                 eje.arrow(c - dc * 0.25, f - df * 0.25, dc * 0.3, df * 0.3,
                           head_width=0.18, color="white", length_includes_head=True)
     eje.set_xticks([])
@@ -135,6 +148,36 @@ def grafica_barrido(resultados, parametro, ruta, titulo=""):
         eje.grid(alpha=0.3)
     n = len(next(iter(resultados.values())))
     fig.suptitle(f"Barrido de {parametro} {titulo} — media de {n} semillas ± desviación")
+    fig.tight_layout()
+    fig.savefig(ruta, dpi=80)
+    plt.close(fig)
+
+
+def mapa_valores_llave(entorno, q, ruta, titulo=""):
+    """Las dos capas de la tabla Q del mapa de la llave, una al lado de la otra."""
+    fig, ejes = plt.subplots(1, 2, figsize=(2 * (entorno.ancho * 0.6 + 1.5),
+                                            entorno.alto * 0.6 + 1.0))
+    for eje, llave in zip(ejes, (False, True)):
+        mapa_valores(entorno, None, None, q=q, eje=eje, llave=llave,
+                     titulo="con la llave" if llave else "sin la llave")
+    fig.suptitle(titulo)
+    fig.tight_layout()
+    fig.savefig(ruta, dpi=80)
+    plt.close(fig)
+
+
+def curva_maximizacion(resultados, optimo, ruta, ventana=5):
+    """% de episodios que van a la izquierda desde A (ejemplo del sesgo de maximización)."""
+    fig, eje = plt.subplots(figsize=(7, 3.6))
+    for nombre, serie in resultados.items():
+        suave = media_movil(serie, ventana) * 100
+        eje.plot(np.arange(len(suave)) + ventana, suave, label=nombre)
+    eje.axhline(optimo * 100, color="gray", linestyle="--", label="óptimo (solo por explorar)")
+    eje.set_xlabel("episodio")
+    eje.set_ylabel("% de veces que va a la izquierda")
+    eje.set_title("Sesgo de maximización: ir a B (media −0.1) parece buena idea")
+    eje.grid(alpha=0.3)
+    eje.legend()
     fig.tight_layout()
     fig.savefig(ruta, dpi=80)
     plt.close(fig)

@@ -1,4 +1,4 @@
-"""Agentes: uno aleatorio (línea base) y tres de diferencias temporales (TD).
+"""Agentes: uno aleatorio (línea base) y cuatro de diferencias temporales (TD).
 
 Todos aprenden una tabla Q[s, a] = "cuánta recompensa futura espero si en el
 estado s hago la acción a". Tras cada paso (s, a, r, s') se corrigen así:
@@ -10,6 +10,7 @@ y solo cambia el `objetivo` (lo que creemos que vale de verdad Q[s, a]):
     Q-learning      r + gamma * max_a' Q[s', a']           (la MEJOR acción en s')
     SARSA           r + gamma * Q[s', a']                  (la acción que SÍ se hará)
     Expected SARSA  r + gamma * sum_a' pi(a'|s') Q[s', a'] (la media según la política)
+    Double Q        r + gamma * QB[s', argmax QA[s', ·]]   (una tabla elige, otra evalúa)
 
 Si s' es terminal (meta o trampa) el objetivo es solo r.
 
@@ -159,10 +160,63 @@ class AgenteExpectedSarsa(AgenteTabular):
         return self._corregir(estado, accion, recompensa + futuro)
 
 
+class AgenteDobleQ(AgenteTabular):
+    """Double Q-learning (van Hasselt, 2010): contra el sesgo de sobreestimación.
+
+    El problema: Q-learning usa max_a' Q[s', a'] y, cuando las estimaciones tienen
+    ruido (p. ej. por los resbalones), el máximo de varias estimaciones ruidosas
+    tiende a ser MAYOR que el verdadero máximo. El error se acumula y el agente
+    cree que las cosas valen más de lo que valen.
+
+    La solución: dos tablas independientes, QA y QB. En cada paso se elige una
+    al azar para actualizar; esa tabla ELIGE la mejor acción en s' y la otra la
+    EVALÚA:
+        QA[s, a] += alfa * (r + gamma * QB[s', argmax_a' QA[s', a']] - QA[s, a])
+    Como el ruido de una tabla no coincide con el de la otra, el máximo deja de
+    estar inflado. Para actuar se usa la suma (QA + QB); `q` es su media.
+    """
+
+    nombre = "doble-q"
+
+    def __init__(self, n_estados, n_acciones, **kwargs):
+        super().__init__(n_estados, n_acciones, **kwargs)
+        self.qa = np.zeros((n_estados, n_acciones))
+        self.qb = np.zeros((n_estados, n_acciones))
+
+    @property
+    def q(self):
+        return (self.qa + self.qb) / 2
+
+    @q.setter
+    def q(self, valor):
+        # Al cargar una tabla guardada, las dos tablas empiezan iguales.
+        self.qa = np.array(valor, dtype=float)
+        self.qb = np.array(valor, dtype=float)
+
+    def elegir_accion(self, estado, explorar=True):
+        # Solo la fila del estado (más rápido que calcular toda la tabla media).
+        fila = (self.qa[estado] + self.qb[estado]) / 2
+        if explorar:
+            return self.exploracion.elegir(fila, self.rng)
+        return argmax_aleatorio(fila, self.rng)
+
+    def aprender(self, estado, accion, recompensa, siguiente, terminado):
+        actualizar, evaluar = (self.qa, self.qb) if self.rng.random() < 0.5 else (self.qb, self.qa)
+        if terminado:
+            objetivo = recompensa
+        else:
+            mejor = argmax_aleatorio(actualizar[siguiente], self.rng)
+            objetivo = recompensa + self.gamma * evaluar[siguiente, mejor]
+        error_td = objetivo - actualizar[estado, accion]
+        actualizar[estado, accion] += self.alfa * error_td
+        return error_td
+
+
 AGENTES = {
     "q-learning": AgenteQLearning,
     "sarsa": AgenteSarsa,
     "expected-sarsa": AgenteExpectedSarsa,
+    "doble-q": AgenteDobleQ,
 }
 
 

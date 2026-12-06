@@ -66,7 +66,8 @@ class Cuadricula:
         f, c = posicion
         return self.filas[f][c]
 
-    def a_estado(self, posicion):
+    def a_estado(self, posicion, llave=False):
+        # `llave` no se usa aquí; existe para que CuadriculaLlave tenga la misma firma.
         return posicion[0] * self.ancho + posicion[1]
 
     def a_posicion(self, estado):
@@ -86,11 +87,33 @@ class Cuadricula:
             return (f, c)
         return posicion
 
+    def recompensa_de(self, posicion):
+        """(recompensa, terminado) por llegar a `posicion`."""
+        tipo = self.casilla(posicion)
+        if tipo == "G":
+            return self.recompensas["meta"], True
+        if tipo == "T":
+            return self.recompensas["trampa"], True
+        return self.recompensas["paso"], False
+
+    def transicion(self, estado, accion):
+        """Dinámica SIN azar: (siguiente_estado, recompensa, terminado) si la acción
+        sale tal cual. La usan paso(), el modelo de planificacion.py y el BFS."""
+        nueva = self.destino(self.a_posicion(estado), accion)
+        recompensa, terminado = self.recompensa_de(nueva)
+        return self.a_estado(nueva), recompensa, terminado
+
+    def estado_actual(self):
+        return self.a_estado(self.posicion)
+
+    def _fijar_estado(self, estado):
+        self.posicion = self.a_posicion(estado)
+
     # --- interfaz tipo Gym ------------------------------------------------
     def reiniciar(self):
         self.posicion = self.inicio
         self.pasos = 0
-        return self.a_estado(self.posicion)
+        return self.estado_actual()
 
     def paso(self, accion):
         if accion not in MOVIMIENTOS:
@@ -99,25 +122,19 @@ class Cuadricula:
         if self.prob_resbalar > 0 and self.rng.random() < self.prob_resbalar:
             accion = (accion + self.rng.choice([1, 3])) % 4
 
-        self.posicion = self.destino(self.posicion, accion)
+        siguiente, recompensa, terminado = self.transicion(self.estado_actual(), accion)
+        self._fijar_estado(siguiente)
         self.pasos += 1
-
-        tipo = self.casilla(self.posicion)
-        if tipo == "G":
-            recompensa, terminado = self.recompensas["meta"], True
-        elif tipo == "T":
-            recompensa, terminado = self.recompensas["trampa"], True
-        else:
-            recompensa, terminado = self.recompensas["paso"], False
         # Truncado: se acaba el tiempo sin haber llegado a un estado terminal.
         truncado = not terminado and self.pasos >= self.max_pasos
-        return self.a_estado(self.posicion), recompensa, terminado, truncado
+        return siguiente, recompensa, terminado, truncado
 
     # --- dibujo en texto --------------------------------------------------
-    def dibujar(self, posicion_agente=None, politica=None, recorrido=None):
+    def dibujar(self, posicion_agente=None, politica=None, recorrido=None, llave=False):
         """Devuelve el mapa como texto. Con `politica` (array de acciones por
         estado) dibuja una flecha en cada casilla libre; con `recorrido` (lista
-        de posiciones) marca con * las casillas por las que pasa el agente."""
+        de posiciones) marca con * las casillas por las que pasa el agente.
+        `llave` elige qué "capa" de la política se dibuja en CuadriculaLlave."""
         pisadas = set(recorrido or [])
         lineas = []
         for f, fila in enumerate(self.filas):
@@ -128,7 +145,7 @@ class Cuadricula:
                 elif (f, c) in pisadas and ch == ".":
                     celdas.append("*")
                 elif politica is not None and ch in ".S":
-                    celdas.append(FLECHAS[int(politica[self.a_estado((f, c))])])
+                    celdas.append(FLECHAS[int(politica[self.a_estado((f, c), llave)])])
                 else:
                     celdas.append(ch)
             lineas.append(" ".join(celdas))

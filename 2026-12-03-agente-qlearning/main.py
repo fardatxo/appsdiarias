@@ -10,11 +10,15 @@ Uso:
                             [--exploraciones constante] [--semillas 10] [--grafica]
     python main.py optimo [--mapa pequeno] [--gamma 0.95] [--resbalar 0.0] [--grafica]
     python main.py barrido --parametro {alfa,gamma} [--valores 0.1,0.3,0.5,0.9] [--grafica]
+    python main.py sesgo [--repeticiones 200] [--mapa pequeno] [--resbalar 0.2] [--grafica]
+
+El mapa `llave` tiene llave (K) y puerta (D); con --solo-posicion se le esconde al
+agente si lleva la llave (para ver que entonces no puede aprender).
 
 `entrenar` acepta --guardar q.json (guarda la tabla Q) y --cargar q.json (parte de
 una tabla ya entrenada); `jugar --cargar q.json` anima sin volver a entrenar.
 
-`entrenar` y `jugar` aceptan también --agente {q-learning,sarsa,expected-sarsa} y
+`entrenar` y `jugar` aceptan también --agente {q-learning,sarsa,expected-sarsa,doble-q} y
 --exploracion {exponencial,constante,lineal,softmax} (con --epsilon / --temperatura).
 """
 
@@ -25,11 +29,12 @@ from pathlib import Path
 
 from rl.agentes import AGENTES, AgenteAleatorio
 from rl.agentes import crear_agente as crear_agente_por_nombre
-from rl.entorno import Cuadricula, NOMBRES_ACCIONES
+from rl.entorno import NOMBRES_ACCIONES
 from rl.entrenamiento import camino_optimo_bfs, entrenar, evaluar, jugar_episodio
 from rl.experimentos import (COLUMNAS, COLUMNAS_BARRIDO, PARAMETROS_BARRIDO, barrido,
                              comparar, recorrido_greedy, resumen)
 from rl.exploracion import ESTRATEGIAS, crear_exploracion
+from rl.llave import CuadriculaLlave, SoloPosicion, crear_entorno
 from rl.mapas import DESCRIPCIONES, MAPAS
 from rl.persistencia import cargar_q, guardar_q
 from rl.planificacion import comparar_con_optimo, iteracion_politica, iteracion_valores
@@ -77,6 +82,26 @@ def imprimir_comparacion_optimo(entorno, agente, gamma):
     return vi
 
 
+def entorno_desde_args(args):
+    """Crea el entorno del mapa pedido; con --solo-posicion esconde la llave al agente."""
+    entorno = crear_entorno(args.mapa, prob_resbalar=args.resbalar, semilla=args.semilla)
+    if getattr(args, "solo_posicion", False):
+        if not isinstance(entorno, CuadriculaLlave):
+            raise SystemExit("--solo-posicion solo tiene sentido en un mapa con llave (--mapa llave)")
+        entorno = SoloPosicion(entorno)
+    return entorno
+
+
+def imprimir_politica(entorno, politica):
+    """Dibuja la política; en el mapa de la llave, sus dos capas."""
+    if isinstance(entorno, CuadriculaLlave):
+        for llave in (False, True):
+            print(f"[{'con' if llave else 'sin'} la llave]")
+            print(entorno.dibujar(politica=politica, llave=llave))
+    else:
+        print(entorno.dibujar(politica=politica))
+
+
 def lista_numeros(texto):
     try:
         valores = [float(x) for x in texto.split(",") if x.strip()]
@@ -99,7 +124,7 @@ def lista(texto, validos):
 
 def cmd_mapas(args):
     for nombre in MAPAS:
-        entorno = Cuadricula(nombre)
+        entorno = crear_entorno(nombre)
         optimo = camino_optimo_bfs(entorno)
         print(f"== {nombre} ({entorno.alto}×{entorno.ancho}) — {DESCRIPCIONES[nombre]}")
         print(f"   camino más corto: {optimo} pasos")
@@ -108,7 +133,7 @@ def cmd_mapas(args):
 
 
 def cmd_entrenar(args):
-    entorno = Cuadricula(args.mapa, prob_resbalar=args.resbalar, semilla=args.semilla)
+    entorno = entorno_desde_args(args)
     agente = preparar_agente(entorno, args)
 
     # Línea base: un agente que no aprende nada.
@@ -139,9 +164,15 @@ def cmd_entrenar(args):
     optimo = camino_optimo_bfs(entorno)
     if args.resbalar == 0:
         print(f"Camino más corto posible (BFS): {optimo} pasos")
-    imprimir_comparacion_optimo(entorno, agente, args.gamma)
-    print("\nPolítica aprendida (mejor acción en cada casilla):")
-    print(entorno.dibujar(politica=agente.politica()))
+    if isinstance(entorno, SoloPosicion):
+        print("(El agente solo ve la casilla, no si lleva la llave: no hay solución óptima "
+              "comparable.)")
+        print("\nPolítica aprendida (la misma acción con y sin llave):")
+        print(entorno.dibujar(politica=agente.politica()))
+    else:
+        imprimir_comparacion_optimo(entorno, agente, args.gamma)
+        print("\nPolítica aprendida (mejor acción en cada casilla):")
+        imprimir_politica(entorno, agente.politica())
 
     if args.guardar:
         ruta = guardar_q(agente, entorno, args.guardar, mapa=args.mapa,
@@ -156,13 +187,19 @@ def cmd_entrenar(args):
         from rl.graficas import curva_aprendizaje, mapa_valores
         curva_aprendizaje({args.agente: historial, "aleatorio": hist_base}, ruta_curva,
                           titulo=f"Mapa '{args.mapa}'")
-        mapa_valores(entorno, agente, ruta_valores, titulo=f"V(s) y política — '{args.mapa}'")
+        if isinstance(entorno, CuadriculaLlave):
+            from rl.graficas import mapa_valores_llave
+            mapa_valores_llave(entorno, agente.q, ruta_valores,
+                               titulo=f"V(s) y política — '{args.mapa}' ({args.agente})")
+        else:
+            mapa_valores(entorno, agente, ruta_valores,
+                         titulo=f"V(s) y política — '{args.mapa}'")
         print(f"\nGráficas guardadas en {ruta_curva.name} y {ruta_valores.name}")
 
 
 def cmd_jugar(args):
     """Entrena en silencio y luego anima en la terminal un episodio sin exploración."""
-    entorno = Cuadricula(args.mapa, prob_resbalar=args.resbalar, semilla=args.semilla)
+    entorno = entorno_desde_args(args)
     agente = preparar_agente(entorno, args)
     if not args.cargar:
         entrenar(entorno, agente, args.episodios)
@@ -207,7 +244,7 @@ def cmd_comparar(args):
             celdas.append(f"{m:.0%} ± {d:.0%}" if es_tasa else f"{m:.1f} ± {d:.1f}")
         print(f"{nombre:<{ancho}}" + "".join(f"{c:>15}" for c in celdas))
     if args.resbalar == 0:
-        print(f"\nCamino más corto posible (BFS): {camino_optimo_bfs(Cuadricula(args.mapa))} pasos")
+        print(f"\nCamino más corto posible (BFS): {camino_optimo_bfs(crear_entorno(args.mapa))} pasos")
         print("Camino que sigue cada agente sin explorar (semilla "
               f"{semillas[0]}; * = casillas pisadas):")
         for nombre, r in resultados.items():
@@ -227,7 +264,7 @@ def cmd_comparar(args):
 
 def cmd_optimo(args):
     """Solución exacta por programación dinámica y comparación con un agente que aprende."""
-    entorno = Cuadricula(args.mapa, prob_resbalar=args.resbalar, semilla=args.semilla)
+    entorno = crear_entorno(args.mapa, prob_resbalar=args.resbalar, semilla=args.semilla)
     try:
         inicio = time.perf_counter()
         vi = iteracion_valores(entorno, gamma=args.gamma)
@@ -249,7 +286,7 @@ def cmd_optimo(args):
     print(f"V*(salida) = {vi['v'][estado_inicio]:.3f}  (recompensa descontada esperada "
           f"jugando perfecto)")
     print("\nPolítica óptima:")
-    print(entorno.dibujar(politica=vi["politica"]))
+    imprimir_politica(entorno, vi["politica"])
 
     # Ahora un agente SIN modelo aprende jugando, y se compara con la solución exacta.
     args.cargar = None
@@ -257,7 +294,7 @@ def cmd_optimo(args):
     entrenar(entorno, agente, args.episodios)
     print(f"\n{args.agente} tras {args.episodios} episodios (sin conocer el modelo):")
     imprimir_comparacion_optimo(entorno, agente, args.gamma)
-    print(entorno.dibujar(politica=agente.politica()))
+    imprimir_politica(entorno, agente.politica())
 
     if args.grafica:
         from rl.graficas import grafica_optimo
@@ -306,6 +343,50 @@ def cmd_barrido(args):
         print(f"\nGráfica guardada en {ruta.name}")
 
 
+def cmd_sesgo(args):
+    """Sesgo de sobreestimación: Q-learning contra Double Q-learning."""
+    from rl.experimentos import COLUMNAS_SESGO, sesgo
+    from rl.maximizacion import experimento_maximizacion
+
+    agentes = lista(args.agentes, list(AGENTES))
+    print("1) Ejemplo del sesgo de maximización (Sutton y Barto, ej. 6.7): desde A, ir a "
+          "la izquierda\n   lleva a B, donde todo da de media −0.1. Lo correcto es no ir.\n")
+    inicio = time.perf_counter()
+    curvas, optimo = experimento_maximizacion(agentes, repeticiones=args.repeticiones,
+                                              episodios=args.episodios_ab, semilla=args.semilla)
+    print(f"   {args.repeticiones} repeticiones × {args.episodios_ab} episodios "
+          f"({time.perf_counter() - inicio:.1f} s); % de veces que va a la izquierda:")
+    print(f"   {'agente':<16}{'pico':>8}{'ep. 1-50':>10}{'últimos 100':>13}")
+    for nombre, serie in curvas.items():
+        print(f"   {nombre:<16}{serie.max():>8.0%}{serie[:50].mean():>10.0%}"
+              f"{serie[-100:].mean():>13.1%}")
+    print(f"   óptimo (solo por explorar): {optimo:.1%}\n")
+
+    semillas = list(range(args.semilla, args.semilla + args.semillas))
+    inicio = time.perf_counter()
+    v_opt, resultados = sesgo(args.mapa, agentes, semillas, args.episodios,
+                              resbalar=args.resbalar, gamma=args.gamma, alfa=args.alfa,
+                              decaimiento=args.decaimiento)
+    print(f"2) Mapa '{args.mapa}' con resbalar={args.resbalar}: lo que el agente cree que vale "
+          f"frente a la verdad\n   (V*(salida) = {v_opt:.2f} por iteración de valores; sesgo = "
+          f"aprendido − óptimo, con signo; {len(semillas)} semillas × {args.episodios} "
+          f"episodios, {time.perf_counter() - inicio:.1f} s)\n")
+    print(f"   {'agente':<16}" + "".join(f"{c:>17}" for c in COLUMNAS_SESGO))
+    for nombre, m in resultados.items():
+        celdas = []
+        for c, me, de in zip(COLUMNAS_SESGO, m.mean(axis=0), m.std(axis=0)):
+            porcentaje = c.startswith(("acierto", "éxito"))
+            signo = "+" if c.startswith(("sesgo", "V(")) else ""
+            celdas.append(f"{me:.0%} ± {de:.0%}" if porcentaje else f"{me:{signo}.2f} ± {de:.2f}")
+        print(f"   {nombre:<16}" + "".join(f"{c:>17}" for c in celdas))
+    if args.grafica:
+        from rl.graficas import curva_maximizacion
+        CARPETA_GRAFICAS.mkdir(exist_ok=True)
+        ruta = CARPETA_GRAFICAS / "sesgo_maximizacion.png"
+        curva_maximizacion(curvas, optimo, ruta)
+        print(f"\nGráfica guardada en {ruta.name}")
+
+
 def anadir_hiperparametros(p, episodios=500):
     p.add_argument("--mapa", default="pequeno", choices=sorted(MAPAS))
     p.add_argument("--episodios", type=int, default=episodios)
@@ -330,6 +411,8 @@ def construir_parser():
         anadir_hiperparametros(p)
         p.add_argument("--agente", default="q-learning", choices=list(AGENTES))
         p.add_argument("--exploracion", default="exponencial", choices=ESTRATEGIAS)
+        p.add_argument("--solo-posicion", action="store_true",
+                       help="mapa llave: el agente no ve si lleva la llave")
         p.add_argument("--cargar", metavar="FICHERO.json",
                        help="parte de una tabla Q guardada" +
                        (" (y sigue entrenando)" if nombre == "entrenar" else " (sin entrenar)"))
@@ -364,6 +447,17 @@ def construir_parser():
     p.add_argument("--exploracion", default="exponencial", choices=ESTRATEGIAS)
     p.add_argument("--semillas", type=int, default=10, help="cuántas semillas (repeticiones)")
     p.add_argument("--grafica", action="store_true", help="guarda la gráfica en PNG")
+
+    p = sub.add_parser("sesgo", help="sesgo de sobreestimación: Q-learning contra Double Q")
+    anadir_hiperparametros(p)
+    p.set_defaults(resbalar=0.2)
+    p.add_argument("--agentes", default="q-learning,doble-q",
+                   help="lista separada por comas: " + ", ".join(AGENTES))
+    p.add_argument("--repeticiones", type=int, default=200,
+                   help="repeticiones del ejemplo A/B")
+    p.add_argument("--episodios-ab", type=int, default=300, help="episodios del ejemplo A/B")
+    p.add_argument("--semillas", type=int, default=10, help="semillas en el mapa")
+    p.add_argument("--grafica", action="store_true", help="guarda la gráfica en PNG")
     return parser
 
 
@@ -372,7 +466,8 @@ def main(argv=None):
     if args.comando == "barrido" and args.valores is None:
         args.valores = VALORES_BARRIDO[args.parametro]
     comandos = {"mapas": cmd_mapas, "entrenar": cmd_entrenar, "jugar": cmd_jugar,
-                "comparar": cmd_comparar, "optimo": cmd_optimo, "barrido": cmd_barrido}
+                "comparar": cmd_comparar, "optimo": cmd_optimo, "barrido": cmd_barrido,
+                "sesgo": cmd_sesgo}
     comandos[args.comando](args)
 
 

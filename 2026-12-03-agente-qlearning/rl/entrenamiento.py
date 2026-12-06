@@ -62,21 +62,41 @@ def media_movil(valores, ventana=50):
 
 
 def camino_optimo_bfs(entorno):
-    """Longitud del camino más corto de S a una G evitando trampas (búsqueda en anchura).
-    Sirve para comprobar que la política aprendida es óptima."""
+    """Longitud del camino más corto desde la salida hasta una G evitando trampas
+    (búsqueda en anchura). Busca sobre ESTADOS, no sobre casillas: así también
+    sirve para el mapa de la llave, donde pasar dos veces por la misma casilla
+    (antes y después de coger la llave) son estados distintos."""
     from collections import deque
-    inicio = entorno.inicio
+    inicio = entorno.a_estado(entorno.inicio)
     visitados = {inicio}
     cola = deque([(inicio, 0)])
     while cola:
-        pos, d = cola.popleft()
-        if entorno.casilla(pos) == "G":
+        estado, d = cola.popleft()
+        tipo = entorno.casilla(entorno.a_posicion(estado))
+        if tipo == "G":
             return d
-        if entorno.casilla(pos) == "T":
+        if tipo == "T":
             continue
         for a in range(entorno.n_acciones):
-            nueva = entorno.destino(pos, a)
-            if nueva not in visitados:
-                visitados.add(nueva)
-                cola.append((nueva, d + 1))
+            nuevo, _, _ = entorno.transicion(estado, a)
+            if nuevo not in visitados:
+                visitados.add(nuevo)
+                cola.append((nuevo, d + 1))
     return None
+
+
+def estados_alcanzables(entorno):
+    """Conjunto de estados a los que se puede llegar desde la salida. En el mapa de
+    la llave, p. ej., "detrás de la puerta sin llave" no se alcanza nunca."""
+    inicio = entorno.a_estado(entorno.inicio)
+    vistos, pila = {inicio}, [inicio]
+    while pila:
+        estado = pila.pop()
+        if entorno.casilla(entorno.a_posicion(estado)) in "GT":
+            continue
+        for a in range(entorno.n_acciones):
+            nuevo, _, _ = entorno.transicion(estado, a)
+            if nuevo not in vistos:
+                vistos.add(nuevo)
+                pila.append(nuevo)
+    return vistos

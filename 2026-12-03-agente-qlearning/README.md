@@ -1,13 +1,24 @@
-# agente-qlearning 🚧
+# agente-qlearning ✅
 
 Aprendizaje por refuerzo desde cero en Python: un agente aprende a salir de laberintos
 **probando y equivocándose**, sin que nadie le diga el camino. Todo implementado a mano
-con numpy: entorno, Q-learning, SARSA, Expected SARSA, cuatro estrategias de
-exploración, entrenamiento, evaluación y experimentos con varias semillas, y la
-solución exacta por **programación dinámica** (iteración de valores y de política)
-para medir cuánto se acercan los agentes al óptimo.
+con numpy: entorno tipo Gym, Q-learning, SARSA, Expected SARSA y **Double Q-learning**,
+cuatro estrategias de exploración, experimentos con varias semillas, la solución exacta
+por **programación dinámica** (iteración de valores y de política) para medir cuánto se
+acercan los agentes al óptimo, un mundo con **llave y puerta** donde el estado no es
+solo la posición, y una **demo web** para dibujar mapas y ver al agente moverse.
 
-> Proyecto en curso (bloque de IA, 4 días). Plan y avance diario en [PLAN.md](PLAN.md).
+> Proyecto de 4 días (bloque de IA). Plan y avance diario en [PLAN.md](PLAN.md).
+
+## Qué hace
+
+- `python main.py ...` — CLI con 7 subcomandos: ver mapas, entrenar, jugar (animación
+  en la terminal), comparar agentes, solución óptima, barridos de hiperparámetros y el
+  experimento del sesgo de sobreestimación. Guarda gráficas PNG en `graficas/`.
+- `python web/servidor.py` — demo en el navegador: editas el mapa con el ratón,
+  eliges algoritmo e hiperparámetros, entrenas y reproduces el episodio paso a paso con
+  el valor de cada casilla y la mejor acción dibujados encima.
+- 108 tests con pytest.
 
 ## La idea en 1 minuto
 
@@ -105,6 +116,82 @@ como "regla" se mide lo bien que ha aprendido un agente:
 > Aquí no hay límite de pasos (horizonte infinito con descuento), por eso la
 > programación dinámica exige γ < 1.
 
+### Llave y puerta: qué es un "estado" (día 4)
+
+Mapa `llave`: la meta está encerrada tras una puerta `D` que solo se abre si antes has
+pisado la llave `K`, que está en un rincón apartado.
+
+```
+S . . . . # . . .
+. # # # . # . G .
+. # K # . # . . .
+. # . # . # # D #
+. . . # . . . . .
+```
+
+En la casilla de debajo de la llave hay que ir **hacia arriba** si no la llevas y
+**hacia abajo** si ya la llevas. Si el estado fuera solo la posición, esas dos
+situaciones serían el mismo estado y la tabla Q no podría guardar dos respuestas
+distintas. Por eso en `CuadriculaLlave` el estado es
+
+```
+estado = fila · ancho + columna + n_casillas · tiene_llave
+```
+
+y la tabla Q tiene **dos capas** (90 filas en vez de 45). Es la **propiedad de Markov**:
+el estado tiene que contener todo lo que importa para decidir. El envoltorio
+`SoloPosicion` le esconde la llave al agente para comprobarlo (`--solo-posicion`).
+
+Para que todo lo anterior (programación dinámica, BFS, demo) funcione igual con este
+mundo, el entorno tiene un método `transicion(estado, acción)` con la dinámica sin
+azar; `paso()`, el modelo `P(s'|s,a)` y la búsqueda en anchura usan ese método, y el
+BFS busca sobre **estados** (pasar dos veces por la misma casilla, antes y después de
+coger la llave, no es repetir).
+
+### Double Q-learning y el sesgo de sobreestimación (día 4)
+
+El `max` de Q-learning tiene trampa: si las estimaciones `Q[s', ·]` tienen ruido, el
+máximo de varias estimaciones ruidosas sale **más alto** que el verdadero máximo (si
+tiras 8 dados y te quedas con el mayor, sale de media 5.4, no 3.5). Ese exceso se
+propaga hacia atrás y el agente cree que las cosas valen más de lo que valen.
+
+**Double Q-learning** (van Hasselt, 2010) usa dos tablas, QA y QB. En cada paso se
+actualiza una de las dos al azar: esa tabla **elige** la mejor acción y la otra la
+**evalúa**:
+
+```
+a* = argmax_a' QA[s', a']
+QA[s, a] += α · (r + γ · QB[s', a*] − QA[s, a])        (y al revés con QB)
+```
+
+Como el ruido de una tabla no coincide con el de la otra, el valor deja de estar
+inflado. Para actuar se usa la media de las dos.
+
+El ejemplo clásico (Sutton y Barto, ej. 6.7) está en `rl/maximizacion.py`: desde A se
+puede terminar con 0 (derecha) o ir a B (izquierda), donde cualquiera de sus 8 acciones
+da una recompensa aleatoria de **media −0.1**. Lo correcto es no ir nunca a B.
+
+## Demo web
+
+```bash
+python web/servidor.py            # y abre http://localhost:8000
+```
+
+- Elige un mapa de ejemplo o dibuja el tuyo con la paleta (hasta 15×15), con muros,
+  trampas, llave y puerta.
+- Elige algoritmo, episodios, α, γ, probabilidad de resbalar y semilla, y pulsa
+  **Entrenar** (el entrenamiento lo hace Python en el servidor; la página solo dibuja).
+- Cada casilla se colorea con su valor V(s) y lleva la flecha de su mejor acción. En el
+  mapa de la llave se ve la capa que corresponde en cada momento: al coger la llave,
+  todas las flechas cambian de sentido.
+- Reproduce el episodio con ▶ o paso a paso, con la acción y la recompensa de cada
+  paso, y la curva de aprendizaje debajo.
+
+Usa solo `http.server` de la librería estándar. API: `GET /api/mapas` y
+`POST /api/entrenar` (JSON con `filas`, `agente`, `episodios`, `alfa`, `gamma`,
+`resbalar`, `semilla`, `solo_posicion`); los mapas y parámetros se validan y los
+errores vuelven como 400 con un mensaje en español.
+
 ## Cómo ejecutarlo
 
 ```bash
@@ -123,10 +210,15 @@ python main.py barrido --parametro gamma --mapa laberinto --grafica
 python main.py entrenar --mapa trampas --guardar modelos/trampas.json   # guarda la tabla Q
 python main.py jugar --mapa trampas --cargar modelos/trampas.json      # juega sin reentrenar
 python main.py entrenar --mapa trampas --cargar modelos/trampas.json --episodios 0  # solo evalúa
-python -m pytest -q                                    # 73 tests
+python main.py entrenar --mapa llave --grafica         # llave y puerta (tabla Q con dos capas)
+python main.py entrenar --mapa llave --solo-posicion   # el agente no ve la llave: fracasa
+python main.py jugar --mapa llave --agente doble-q     # Double Q-learning
+python main.py sesgo --grafica                         # Q-learning vs Double Q: sesgo de maximización
+python web/servidor.py                                 # demo web en http://localhost:8000
+python -m pytest -q                                    # 108 tests
 ```
 
-Opciones de `entrenar` / `jugar`: `--agente {q-learning,sarsa,expected-sarsa}`,
+Opciones de `entrenar` / `jugar`: `--agente {q-learning,sarsa,expected-sarsa,doble-q}`,
 `--exploracion {exponencial,constante,lineal,softmax}`, `--episodios`, `--semilla`,
 `--alfa`, `--gamma`, `--decaimiento`, `--epsilon`, `--temperatura`, `--resbalar`.
 `comparar` acepta las mismas más `--agentes`, `--exploraciones` (listas separadas por
@@ -136,6 +228,8 @@ comas) y `--semillas N` (cuántas repeticiones; por defecto 10, empezando en `--
 `--cargar FICHERO.json` (sigue entrenando desde esa tabla); `jugar --cargar` anima sin
 entrenar. El JSON lleva la tabla Q, el mapa y los hiperparámetros; si se intenta cargar
 en otro mapa da un error claro. `entrenar` muestra además la comparación con el óptimo.
+`sesgo` acepta `--agentes`, `--repeticiones` y `--episodios-ab` (ejemplo A/B) y
+`--mapa`, `--resbalar` (0.2 por defecto), `--semillas` y `--episodios` (parte del mapa).
 
 ## Resultados reales (día 1)
 
@@ -309,20 +403,108 @@ más amarillo, más cerca de la meta:
 
 ![Mapa de valores](graficas/valores_laberinto.png)
 
+## Resultados reales (día 4)
+
+### Llave y puerta
+
+`python main.py entrenar --mapa llave` (500 episodios, semilla 42) y
+`python main.py comparar --mapa llave --agentes q-learning,sarsa,expected-sarsa,doble-q --exploraciones exponencial`
+(10 semillas, 500 episodios):
+
+| Agente | Ve la llave | Recompensa online | Éxito últimos 100 | Éxito sin explorar | Pasos sin explorar |
+|--------|:---:|---:|---:|---:|---:|
+| aleatorio | — | — | — | 0 % | 100 (se acaba el tiempo) |
+| Q-learning | no (`--solo-posicion`) | — | 0 % | 0 % | 100 |
+| Q-learning | sí | −28.2 ± 0.4 | 100 % | **100 %** | **30.0** |
+| SARSA | sí | −30.8 ± 0.2 | 100 % | 70 % ± 46 % | 51.0 ± 32.1 |
+| Expected SARSA | sí | −28.2 ± 0.4 | 100 % | **100 %** | **30.0** |
+| Double Q | sí | −37.0 ± 1.6 | 100 % | **100 %** | **30.0** |
+
+- Viendo la llave, Q-learning encuentra el camino **óptimo de 30 pasos** (el mismo que
+  el BFS sobre estados) en 0.36 s, y su V(salida) = −10.96 coincide con el de la
+  programación dinámica.
+- **Sin ver la llave no aprende nada**: 0 % de éxito con las mismas 500 partidas (y
+  con 800 tampoco, probado con 3 semillas). La casilla bajo la llave necesita dos
+  acciones distintas y solo tiene una fila en la tabla.
+- SARSA, con ε = 0.05 al final, aún no ha "limpiado" su política greedy en 3 de las
+  10 semillas (se queda dando vueltas); Expected SARSA, que promedia, sí.
+- Double Q aprende más despacio al principio (−37.0 online frente a −28.2): cada tabla
+  solo recibe la mitad de las actualizaciones. Es el precio de quitar el sesgo.
+
+![Las dos capas de la tabla Q en el mapa de la llave](graficas/valores_llave.png)
+
+En gris, los estados a los que **no se puede llegar** (sin llave, detrás de la puerta).
+Se ve cómo la misma casilla tiene flechas opuestas en cada capa.
+
+### Sesgo de sobreestimación
+
+`python main.py sesgo --grafica` — ejemplo A/B con 200 repeticiones × 300 episodios,
+α = 0.1, ε = 0.1 constante, γ = 1, 8 acciones en B:
+
+| Agente | % a la izquierda (pico) | episodios 1-50 | últimos 100 |
+|--------|---:|---:|---:|
+| Q-learning | **77 %** | 52 % | 4.8 % |
+| Double Q | 21 % | 16 % | 2.3 % |
+| óptimo (solo por explorar, ε/8) | — | — | 1.2 % |
+
+![Sesgo de maximización](graficas/sesgo_maximizacion.png)
+
+Q-learning llega a ir a la izquierda 3 de cada 4 veces, aunque en promedio pierde: el
+máximo de 8 estimaciones ruidosas de −0.1 sale positivo. Double Q apenas pica (21 %) y
+en los últimos 100 episodios ya está en 2.3 %, frente al 4.8 % de Q-learning.
+
+En el mapa `pequeño` con resbalar = 0.2 (10 semillas × 500 episodios), comparando lo
+que el agente cree que vale la salida con lo que vale de verdad (V* = 5.01):
+
+| Agente | V(salida) aprendido | sesgo (aprendido − V*) | error \|Q − Q*\| | acierto |
+|--------|---:|---:|---:|---:|
+| Q-learning | 6.05 ± 0.61 | **+1.04** ± 0.61 | 1.69 ± 0.68 | 95 % ± 4 % |
+| Double Q | 3.87 ± 1.34 | **−1.14** ± 1.34 | 5.63 ± 1.27 | 87 % ± 5 % |
+
+Resultado honesto: Q-learning **sobreestima** (+1.04, el sesgo que ya se vio el día 3) y
+Double Q lo elimina… pero se pasa al otro lado y **subestima** (−1.14), con más error
+porque con 500 episodios cada tabla ha visto la mitad de datos. Es lo que dice la
+teoría: Double Q tiene un sesgo pequeño **hacia abajo**. Ningún algoritmo es gratis.
+
 ## Estructura
 
 ```
-main.py              CLI: mapas, entrenar, jugar, comparar, optimo, barrido
+main.py              CLI: mapas, entrenar, jugar, comparar, optimo, barrido, sesgo
 rl/mapas.py          mapas de ejemplo en texto (+ recompensas propias del acantilado)
-rl/entorno.py        Cuadricula: interfaz tipo Gym, muros, trampas, resbalones, dibujo
+rl/entorno.py        Cuadricula: interfaz tipo Gym, transicion(), muros, trampas, resbalones
+rl/llave.py          CuadriculaLlave (estado = posición + llave), SoloPosicion, crear_entorno
 rl/exploracion.py    epsilon constante / lineal / exponencial y softmax
-rl/agentes.py        AgenteAleatorio, AgenteTabular y Q-learning, SARSA, Expected SARSA
-rl/entrenamiento.py  entrenar, evaluar, media móvil y BFS del camino óptimo
-rl/experimentos.py   comparar configuraciones con varias semillas (media ± desviación)
+rl/agentes.py        aleatorio, Q-learning, SARSA, Expected SARSA y Double Q-learning
+rl/entrenamiento.py  entrenar, evaluar, media móvil, BFS sobre estados y estados alcanzables
+rl/experimentos.py   comparar con varias semillas, barridos y medida del sesgo frente a Q*
 rl/planificacion.py  modelo del entorno, iteración de valores y de política, comparación con Q*
+rl/maximizacion.py   ejemplo A/B del sesgo de maximización (Sutton y Barto 6.7)
 rl/persistencia.py   guardar y cargar la tabla Q en JSON con sus metadatos
-rl/graficas.py       curvas, mapa de valores, convergencia de la PD y barridos
+rl/graficas.py       curvas, mapas de valores (también por capas), PD, barridos y sesgo
+web/servidor.py      demo web con http.server: valida el mapa, entrena y devuelve JSON
+web/index.html       editor de mapas en canvas y reproductor paso a paso (JS sin librerías)
 tests/test_dia1.py   24 tests (entorno, actualización de Q a mano, CLI…)
 tests/test_dia2.py   23 tests (SARSA y Expected SARSA a mano, exploraciones, acantilado…)
 tests/test_dia3.py   26 tests (Bellman a mano, VI = PI, modelo vs simulación, JSON, CLI…)
+tests/test_dia4.py   35 tests (llave y puerta, Double Q a mano, sesgo, API y servidor HTTP…)
 ```
+
+## Qué se aprende
+
+1. **Aprendizaje por refuerzo vs. supervisado**: no hay respuestas correctas, solo
+   recompensas (a menudo retrasadas). La ecuación de Bellman propaga el premio de la
+   meta hacia atrás, casilla a casilla, y la tabla Q resume "cuánto vale hacer esto aquí".
+2. **Exploración y explotación, on-policy y off-policy**: Q-learning aprende la política
+   óptima aunque explore; SARSA aprende la de su propia forma de jugar, y por eso es más
+   prudente cerca del acantilado. Cómo se explora (ε, softmax) cambia lo que cuesta aprender.
+3. **Con modelo o sin modelo**: si conoces `P(s'|s,a)`, la programación dinámica da la
+   solución exacta en milisegundos; si no, hay que jugar. Tener la solución exacta
+   permite **medir** de verdad a los agentes (acierto, error |Q − Q*|).
+4. **El estado tiene que ser de Markov**: en el mapa de la llave, si el agente no sabe
+   si la lleva, el mismo algoritmo pasa del 100 % al 0 %. Diseñar bien el estado es
+   tan importante como el algoritmo.
+5. **Los estimadores tienen sesgo**: el `max` sobre estimaciones ruidosas sobreestima;
+   Double Q-learning lo corrige separando quién elige de quién evalúa, a cambio de un
+   ligero sesgo hacia abajo y de aprender más despacio. Y siempre: **varias semillas**,
+   media ± desviación, antes de sacar conclusiones.
+

@@ -56,8 +56,18 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   con `--guardar` / `--cargar` (valida que la tabla sea del mismo mapa), `entrenar`
   compara con el óptimo; 26 tests nuevos (73 en total). Se observa ya el sesgo de
   sobreestimación de Q-learning con resbalones (V aprendido 6.66 frente a 5.01).
-- [ ] **Día 4 (dom 2026-12-06)** — Un problema más rico y cierre: entorno con **llave y
+- [x] **Día 4 (dom 2026-12-06)** — Un problema más rico y cierre: entorno con **llave y
   puerta** (el estado incluye si llevas la llave, así se ve que el estado no es solo la
   posición); **Double Q-learning** contra el sesgo de sobreestimación; demo web con
   `http.server` para ver al agente moverse paso a paso y editar el mapa; pulido, tests
   y README final con métricas reales y "qué se aprende".
+  ✅ Hecho el 2026-12-06: `rl/llave.py` (`CuadriculaLlave` con estado = posición +
+  llave, envoltorio `SoloPosicion` y `crear_entorno`), mapa `llave` (camino óptimo de
+  30 pasos), método `transicion()` en el entorno que ahora usan `paso()`, el modelo de
+  la programación dinámica y un BFS sobre estados; `AgenteDobleQ`; `rl/maximizacion.py`
+  con el ejemplo A/B de Sutton y Barto y comando `sesgo` (Q-learning pico 77 % a la
+  izquierda frente a 21 % de Double Q; en `pequeño` resbaladizo +1.04 frente a −1.14);
+  `--solo-posicion` (0 % de éxito sin ver la llave frente a 100 %); gráficas por capas
+  con los estados inalcanzables en gris; demo web `web/servidor.py` + `web/index.html`
+  (editor de mapas, entrenamiento por API JSON validada, reproducción paso a paso y
+  curva); 35 tests nuevos (108 en total) y README final con "qué se aprende".

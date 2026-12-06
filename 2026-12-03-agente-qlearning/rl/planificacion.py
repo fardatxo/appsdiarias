@@ -22,10 +22,9 @@ descuento), por eso gamma tiene que ser menor que 1.
 
 import numpy as np
 
-from .entorno import Cuadricula
 
 
-def modelo(entorno: Cuadricula):
+def modelo(entorno):
     """Modelo del entorno: modelo[s][a] = lista de (prob, s', recompensa, terminal).
 
     Con suelo resbaladizo (p) la acción elegida sale con prob 1 - p y cada una
@@ -33,34 +32,26 @@ def modelo(entorno: Cuadricula):
     Los estados terminales y los muros no tienen transiciones (lista vacía).
     """
     p = entorno.prob_resbalar
-    recompensas = entorno.recompensas
     tabla = []
     for s in range(entorno.n_estados):
         filas_s = []
         if entorno.es_terminal(s) or entorno.es_muro(s):
             tabla.append([[] for _ in range(entorno.n_acciones)])
             continue
-        pos = entorno.a_posicion(s)
         for a in range(entorno.n_acciones):
             # Acciones reales posibles con su probabilidad.
             reales = [(a, 1.0 - p)]
             if p > 0:
                 reales += [((a + 1) % 4, p / 2), ((a + 3) % 4, p / 2)]
-            acumulado = {}
+            acumulado = {}  # destino -> [prob, recompensa, terminal]
             for real, prob in reales:
-                destino = entorno.a_estado(entorno.destino(pos, real))
-                acumulado[destino] = acumulado.get(destino, 0.0) + prob
-            transiciones = []
-            for destino, prob in acumulado.items():
-                tipo = entorno.casilla(entorno.a_posicion(destino))
-                if tipo == "G":
-                    r, fin = recompensas["meta"], True
-                elif tipo == "T":
-                    r, fin = recompensas["trampa"], True
+                destino, r, fin = entorno.transicion(s, real)
+                if destino in acumulado:
+                    acumulado[destino][0] += prob
                 else:
-                    r, fin = recompensas["paso"], False
-                transiciones.append((prob, destino, r, fin))
-            filas_s.append(transiciones)
+                    acumulado[destino] = [prob, r, fin]
+            filas_s.append([(prob, destino, r, fin)
+                            for destino, (prob, r, fin) in acumulado.items()])
         tabla.append(filas_s)
     return tabla
 
