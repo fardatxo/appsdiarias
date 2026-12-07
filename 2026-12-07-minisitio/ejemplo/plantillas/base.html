@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ pagina.titulo }} · {{ sitio.titulo }}</title>
+  <meta name="description" content="{{ sitio.descripcion }}">
+  <link rel="stylesheet" href="{{ raiz }}estilo.css">
+</head>
+<body>
+  <header class="cabecera">
+    <a class="marca" href="{{ raiz }}index.html">{{ sitio.titulo }}</a>
+    <nav>
+      <a href="{{ raiz }}index.html">Inicio</a>
+      <a href="{{ raiz }}sobre-mi.html">Sobre mí</a>
+    </nav>
+  </header>
+  <main class="contenido">
+    <p class="meta">{{ pagina.fecha }} {{ pagina.etiquetas }}</p>
+{{ contenido }}
+  </main>
+  <footer class="pie">Hecho con minisitio · {{ sitio.autor }}</footer>
+</body>
+</html>

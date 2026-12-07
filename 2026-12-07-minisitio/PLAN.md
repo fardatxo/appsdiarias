@@ -1,0 +1,36 @@
+# PLAN — minisitio
+
+## Descripción
+
+Un **generador de sitios estáticos** en Python, al estilo de Jekyll o Hugo pero en
+pequeño y sin dependencias: escribes páginas en **Markdown** con unos metadatos al
+principio (título, fecha, etiquetas...), ejecutas `python -m minisitio construir` y sale
+una carpeta con HTML listo para subir a cualquier hosting (por ejemplo GitHub Pages).
+
+Todo está hecho a mano para entender cómo funciona por dentro: el conversor de Markdown,
+el lector de metadatos, el motor de plantillas, el feed RSS y el servidor de desarrollo.
+
+Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
+
+## Tecnologías
+
+- Python 3 (solo biblioteca estándar: `re`, `pathlib`, `argparse`, `http.server`, `html`...)
+- `unittest` para los tests
+- HTML + CSS para el sitio de ejemplo (comprobado en Chromium con Playwright)
+
+## Hitos
+
+- [x] **Día 1 (lun 2026-12-07)** — Estructura base y primera construcción que funciona:
+  conversor de Markdown propio (encabezados con id, párrafos, listas, citas, código con
+  vallas, separadores, negrita, cursiva, tachado, código en línea, enlaces e imágenes, con
+  el HTML escapado), lector de frontmatter (texto, fechas, etiquetas, sí/no, números),
+  plantilla con variables `{{ pagina.titulo }}`, páginas en borrador, copia de estáticos,
+  CLI con `construir` y `convertir`, sitio de ejemplo y 30 tests.
+- [ ] **Día 2 (mar 2026-12-08)** — Motor de plantillas de verdad y blog: `{% if %}`,
+  `{% for %}`, filtros (`fecha`, `mayusculas`...), `{% incluir %}` y herencia de plantillas
+  (`{% extiende %}` / `{% bloque %}`), plantilla distinta por página; listado automático de
+  entradas ordenadas por fecha, páginas por etiqueta, feed RSS y comando `nuevo` para crear
+  un sitio o una entrada desde cero.
+- [ ] **Día 3 (mié 2026-12-09)** — Servidor y cierre: comando `servir` con `http.server`
+  que reconstruye al detectar cambios, tablas en Markdown, tabla de contenidos, comprobador
+  de enlaces rotos, mejor manejo de errores, más tests y README final.
