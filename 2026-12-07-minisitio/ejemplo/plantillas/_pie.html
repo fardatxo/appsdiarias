@@ -1,0 +1,6 @@
+  <footer class="pie">
+    {{ sitio.titulo }}{% si sitio.autor %} · {{ sitio.autor }}{% fin %} · hecho con minisitio
+{% si sitio.url %}
+    · <a href="{{ raiz }}feed.xml">RSS</a>
+{% fin %}
+  </footer>

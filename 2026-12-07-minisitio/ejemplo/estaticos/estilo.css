@@ -29,3 +29,10 @@ blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 4px solid var(--ac
 img { max-width: 100%; }
 hr { border: none; border-top: 1px solid var(--suave); opacity: .4; }
 .pie { color: var(--suave); font-size: .85rem; border-top: 1px solid rgba(128,128,128,.3); margin-top: 2rem; }
+nav a[aria-current] { font-weight: bold; text-decoration: none; }
+.etiqueta { display: inline-block; margin-right: .4rem; font-family: system-ui, sans-serif; font-size: .85rem; text-decoration: none; }
+.entradas { list-style: none; padding: 0; }
+.entradas li { margin-bottom: 1.2rem; }
+.entradas li p { margin: .2rem 0 0; }
+.entradas .meta { margin-left: .4rem; }
+.vecinas { display: flex; justify-content: space-between; gap: 1rem; margin-top: 2rem; font-family: system-ui, sans-serif; font-size: .9rem; }

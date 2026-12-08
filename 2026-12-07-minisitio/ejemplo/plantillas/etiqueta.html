@@ -1,0 +1,12 @@
+{% extiende "base.html" %}
+{# Se genera una página como esta por cada etiqueta, en etiquetas/<slug>.html #}
+{% bloque principal %}
+<h1>#{{ etiqueta.nombre }}</h1>
+<p class="meta">{{ etiqueta.total }} {% si etiqueta.total == 1 %}entrada{% sino %}entradas{% fin %}</p>
+<ul class="entradas">
+{% para entrada en etiqueta.entradas %}
+  <li><a href="{{ raiz }}{{ entrada.url }}">{{ entrada.titulo }}</a> <span class="meta">{{ entrada.fecha | fecha("corto") }}</span></li>
+{% fin %}
+</ul>
+<p><a href="{{ raiz }}index.html">← Volver al inicio</a></p>
+{% fin %}

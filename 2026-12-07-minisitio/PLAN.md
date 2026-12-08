@@ -26,11 +26,14 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   el HTML escapado), lector de frontmatter (texto, fechas, etiquetas, sí/no, números),
   plantilla con variables `{{ pagina.titulo }}`, páginas en borrador, copia de estáticos,
   CLI con `construir` y `convertir`, sitio de ejemplo y 30 tests.
-- [ ] **Día 2 (mar 2026-12-08)** — Motor de plantillas de verdad y blog: `{% if %}`,
-  `{% for %}`, filtros (`fecha`, `mayusculas`...), `{% incluir %}` y herencia de plantillas
-  (`{% extiende %}` / `{% bloque %}`), plantilla distinta por página; listado automático de
-  entradas ordenadas por fecha, páginas por etiqueta, feed RSS y comando `nuevo` para crear
-  un sitio o una entrada desde cero.
+- [x] **Día 2 (mar 2026-12-08)** — Motor de plantillas de verdad y blog: `{% si %}` /
+  `{% sinosi %}` / `{% sino %}`, `{% para %}` con variable `bucle` y caso vacío, expresiones
+  con `and/or/not/in` y comparaciones, 17 filtros (`fecha`, `mayusculas`, `recortar`, `slug`...),
+  `{% incluir %}` y herencia en varios niveles (`{% extiende %}` / `{% bloque %}`), errores con
+  nombre de plantilla y línea; plantilla distinta por página (`plantilla:` o
+  `entrada.html`/`pagina.html`/`base.html`); listado automático de entradas por fecha con
+  anterior/siguiente y resumen, páginas por etiqueta, feed RSS 2.0 y comando `nuevo sitio` /
+  `nuevo entrada`. Si una plantilla falla, la salida anterior no se borra. 26 tests nuevos (56).
 - [ ] **Día 3 (mié 2026-12-09)** — Servidor y cierre: comando `servir` con `http.server`
   que reconstruye al detectar cambios, tablas en Markdown, tabla de contenidos, comprobador
   de enlaces rotos, mejor manejo de errores, más tests y README final.

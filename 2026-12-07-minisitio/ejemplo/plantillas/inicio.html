@@ -1,0 +1,26 @@
+{% extiende "base.html" %}
+{# Portada: el texto de index.md y, debajo, la lista de entradas del blog. #}
+{% bloque titulo %}{{ sitio.titulo }}{% fin %}
+{% bloque principal %}
+{{ contenido }}
+<h2>Últimas entradas</h2>
+<ul class="entradas">
+{% para entrada en sitio.entradas | limite(sitio.entradas_portada | por_defecto(10)) %}
+  <li>
+    <a href="{{ raiz }}{{ entrada.url }}">{{ entrada.titulo }}</a>
+    <span class="meta">{{ entrada.fecha | fecha }}</span>
+    <p>{{ entrada.resumen }}</p>
+  </li>
+{% sino %}
+  <li>Todavía no hay entradas. Crea una con <code>python -m minisitio nuevo entrada "Título"</code>.</li>
+{% fin %}
+</ul>
+{% si sitio.etiquetas %}
+<h2>Etiquetas</h2>
+<p class="nube">
+{% para etiqueta en sitio.etiquetas %}
+  <a class="etiqueta" href="{{ raiz }}{{ etiqueta.url }}">#{{ etiqueta.nombre }} <small>({{ etiqueta.total }})</small></a>
+{% fin %}
+</p>
+{% fin %}
+{% fin %}

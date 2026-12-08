@@ -1,0 +1,23 @@
+{% extiende "base.html" %}
+{# Plantilla de cada entrada del blog: fecha, etiquetas y enlaces a la anterior/siguiente. #}
+{% bloque principal %}
+<article>
+  <p class="meta">
+    <time datetime="{{ pagina.fecha | fecha("iso") }}">{{ pagina.fecha | fecha }}</time>
+{% para etiqueta en pagina.etiquetas %}
+    <a class="etiqueta" href="{{ raiz }}etiquetas/{{ etiqueta | slug }}.html">#{{ etiqueta }}</a>
+{% fin %}
+  </p>
+{{ contenido }}
+</article>
+<nav class="vecinas">
+{% si pagina.anterior %}
+  <a href="{{ raiz }}{{ pagina.anterior.url }}">← {{ pagina.anterior.titulo }}</a>
+{% sino %}
+  <span></span>
+{% fin %}
+{% si pagina.siguiente %}
+  <a href="{{ raiz }}{{ pagina.siguiente.url }}">{{ pagina.siguiente.titulo }} →</a>
+{% fin %}
+</nav>
+{% fin %}

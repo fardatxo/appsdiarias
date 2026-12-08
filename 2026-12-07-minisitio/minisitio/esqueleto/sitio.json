@@ -1,0 +1,12 @@
+{
+  "titulo": "__TITULO__",
+  "descripcion": "Mi sitio hecho con minisitio",
+  "autor": "",
+  "url": "",
+  "salida": "salida",
+  "entradas_portada": 10,
+  "menu": [
+    {"texto": "Inicio", "url": "index.html"},
+    {"texto": "Sobre mí", "url": "sobre-mi.html"}
+  ]
+}

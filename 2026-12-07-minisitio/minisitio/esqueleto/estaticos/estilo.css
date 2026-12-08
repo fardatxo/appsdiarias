@@ -1,0 +1,38 @@
+/* Estilo sencillo y legible para el sitio de ejemplo */
+:root {
+  --fondo: #fbfaf7;
+  --texto: #222;
+  --suave: #6b6b6b;
+  --acento: #2f6f5e;
+  --codigo: #f0eee8;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fondo: #16181a; --texto: #e6e6e6; --suave: #9a9a9a; --acento: #7cc4ae; --codigo: #24272a; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--fondo); color: var(--texto);
+  font: 18px/1.65 Georgia, "Times New Roman", serif;
+}
+.cabecera, .contenido, .pie { max-width: 42rem; margin: 0 auto; padding: 1rem; }
+.cabecera { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .5rem; }
+.cabecera nav a { margin-left: 1rem; }
+.marca { font-weight: bold; font-size: 1.2rem; text-decoration: none; }
+a { color: var(--acento); }
+.meta { color: var(--suave); font-size: .9rem; margin: 0; }
+.meta:empty { display: none; }
+h1, h2, h3 { line-height: 1.25; font-family: system-ui, sans-serif; }
+code { background: var(--codigo); padding: .1em .3em; border-radius: 4px; font-size: .9em; }
+pre { background: var(--codigo); padding: 1rem; overflow-x: auto; border-radius: 6px; }
+pre code { padding: 0; background: none; }
+blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 4px solid var(--acento); color: var(--suave); }
+img { max-width: 100%; }
+hr { border: none; border-top: 1px solid var(--suave); opacity: .4; }
+.pie { color: var(--suave); font-size: .85rem; border-top: 1px solid rgba(128,128,128,.3); margin-top: 2rem; }
+nav a[aria-current] { font-weight: bold; text-decoration: none; }
+.etiqueta { display: inline-block; margin-right: .4rem; font-family: system-ui, sans-serif; font-size: .85rem; text-decoration: none; }
+.entradas { list-style: none; padding: 0; }
+.entradas li { margin-bottom: 1.2rem; }
+.entradas li p { margin: .2rem 0 0; }
+.entradas .meta { margin-left: .4rem; }
+.vecinas { display: flex; justify-content: space-between; gap: 1rem; margin-top: 2rem; font-family: system-ui, sans-serif; font-size: .9rem; }

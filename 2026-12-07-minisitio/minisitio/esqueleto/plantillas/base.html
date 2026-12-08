@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% bloque titulo %}{{ pagina.titulo }} · {{ sitio.titulo }}{% fin %}</title>
+  <meta name="description" content="{{ pagina.resumen | por_defecto(sitio.descripcion) }}">
+  <link rel="stylesheet" href="{{ raiz }}estilo.css">
+{% si sitio.url %}
+  <link rel="alternate" type="application/rss+xml" title="{{ sitio.titulo }}" href="{{ raiz }}feed.xml">
+{% fin %}
+</head>
+<body>
+  <header class="cabecera">
+    <a class="marca" href="{{ raiz }}index.html">{{ sitio.titulo }}</a>
+    <nav>
+{% para enlace en sitio.menu %}
+      <a href="{{ raiz }}{{ enlace.url }}"{% si enlace.url == pagina.url %} aria-current="page"{% fin %}>{{ enlace.texto }}</a>
+{% fin %}
+    </nav>
+  </header>
+  <main class="contenido">
+{% bloque principal %}
+{{ contenido }}
+{% fin %}
+  </main>
+{% incluir "_pie.html" %}
+</body>
+</html>
