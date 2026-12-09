@@ -4,8 +4,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, markdown
-from .constructor import ErrorSitio, construir
+from . import __version__, enlaces, markdown
+from .constructor import ErrorSitio, cargar_config, construir
 from .nuevo import crear_entrada, crear_sitio
 
 
@@ -21,6 +21,40 @@ def cmd_construir(args):
         + (f", {resultado.borradores} borradores omitidos" if resultado.borradores else "")
         + f" en {resultado.segundos * 1000:.0f} ms"
     )
+    if args.comprobar:
+        return informar_enlaces(Path(args.carpeta))
+    return 0
+
+
+def informar_enlaces(carpeta):
+    """Comprueba los enlaces de la salida y muestra los rotos. Devuelve el código de salida."""
+    salida = carpeta / cargar_config(carpeta)["salida"]
+    rotos, total = enlaces.comprobar(salida)
+    for roto in rotos:
+        print(f"  ✗ {roto}")
+    if rotos:
+        print(f"\n{len(rotos)} enlaces rotos de {total} enlaces internos.")
+        return 1
+    print(f"Enlaces: los {total} enlaces internos funcionan.")
+    return 0
+
+
+def cmd_comprobar(args):
+    """Construye el sitio (sin borradores) y comprueba sus enlaces internos."""
+    carpeta = Path(args.carpeta)
+    if not args.sin_construir:
+        construir(carpeta)
+    elif not (carpeta / cargar_config(carpeta)["salida"]).is_dir():
+        raise ErrorSitio("no hay salida que comprobar: construye el sitio primero")
+    return informar_enlaces(carpeta)
+
+
+def cmd_servir(args):
+    """Servidor de desarrollo con reconstrucción y recarga automáticas."""
+    from .servidor import servir  # import aquí: solo hace falta para este comando
+    if not (Path(args.carpeta) / "contenido").is_dir():
+        raise ErrorSitio(f"no encuentro {Path(args.carpeta) / 'contenido'} (¿es esta la carpeta del sitio?)")
+    servir(args.carpeta, host=args.host, puerto=args.puerto, incluir_borradores=args.borradores)
 
 
 def cmd_convertir(args):
@@ -53,7 +87,20 @@ def crear_parser():
     p = sub.add_parser("construir", help="genera el HTML del sitio en su carpeta de salida")
     p.add_argument("carpeta", nargs="?", default=".", help="carpeta del sitio (por defecto, la actual)")
     p.add_argument("--borradores", action="store_true", help="incluye también las páginas en borrador")
+    p.add_argument("--comprobar", action="store_true", help="después, busca enlaces internos rotos")
     p.set_defaults(funcion=cmd_construir)
+
+    p = sub.add_parser("servir", help="servidor de desarrollo que reconstruye al guardar cambios")
+    p.add_argument("carpeta", nargs="?", default=".", help="carpeta del sitio (por defecto, la actual)")
+    p.add_argument("--puerto", type=int, default=8000, help="puerto (por defecto 8000)")
+    p.add_argument("--host", default="127.0.0.1", help="dirección (por defecto solo este equipo)")
+    p.add_argument("--borradores", action="store_true", help="muestra también los borradores")
+    p.set_defaults(funcion=cmd_servir)
+
+    p = sub.add_parser("comprobar", help="construye el sitio y busca enlaces internos rotos")
+    p.add_argument("carpeta", nargs="?", default=".", help="carpeta del sitio (por defecto, la actual)")
+    p.add_argument("--sin-construir", action="store_true", help="comprueba la salida que ya hay")
+    p.set_defaults(funcion=cmd_comprobar)
 
     p = sub.add_parser("convertir", help="convierte un fichero Markdown a HTML y lo muestra")
     p.add_argument("fichero", help="fichero .md, o '-' para leer de la entrada estándar")
@@ -72,8 +119,10 @@ def crear_parser():
 def main(argv=None):
     args = crear_parser().parse_args(argv)
     try:
-        args.funcion(args)
-    except (ErrorSitio, FileNotFoundError) as e:
+        return args.funcion(args) or 0
+    except ErrorSitio as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    return 0
+    except OSError as e:  # fichero que no existe, sin permisos, puerto ocupado...
+        print(f"error: {e.strerror or e}" + (f": {e.filename}" if e.filename else ""), file=sys.stderr)
+        return 1

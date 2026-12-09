@@ -36,6 +36,7 @@ class Pagina:
     origen: Path          # ruta del .md relativa a contenido/
     metadatos: dict
     html: str             # cuerpo ya convertido a HTML
+    encabezados: list = field(default_factory=list)  # para la tabla de contenidos
 
     @property
     def destino(self):
@@ -111,9 +112,19 @@ def cargar_config(carpeta):
     ruta = carpeta / "sitio.json"
     if ruta.exists():
         try:
-            config.update(json.loads(ruta.read_text(encoding="utf-8")))
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             raise ErrorSitio(f"sitio.json no es JSON válido (línea {e.lineno}): {e.msg}") from None
+        if not isinstance(datos, dict):
+            raise ErrorSitio("sitio.json debe ser un objeto: { \"titulo\": \"...\", ... }")
+        config.update(datos)
+    salida = str(config.get("salida") or "salida")
+    # La salida se borra en cada construcción: nunca puede ser la propia carpeta del sitio
+    # ni una de sus carpetas de trabajo.
+    if Path(salida).is_absolute() or ".." in Path(salida).parts or \
+            Path(salida).parts[:1] in (("contenido",), ("plantillas",), ("estaticos",), (".",), ()):
+        raise ErrorSitio(f"sitio.json: 'salida' no válida ({salida!r}); usa una subcarpeta como \"salida\"")
+    config["salida"] = salida
     return config
 
 
@@ -122,7 +133,10 @@ def leer_paginas(carpeta_contenido, incluir_borradores=False):
     paginas, borradores = [], 0
     for ruta in sorted(carpeta_contenido.rglob("*.md")):
         relativa = ruta.relative_to(carpeta_contenido)
-        texto = ruta.read_text(encoding="utf-8")
+        try:
+            texto = ruta.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            raise ErrorSitio(f"{relativa}: no está guardado en UTF-8 (guárdalo con esa codificación)") from None
         try:
             metadatos, cuerpo = frontmatter.separar(texto)
         except frontmatter.ErrorFrontmatter as e:
@@ -135,7 +149,8 @@ def leer_paginas(carpeta_contenido, incluir_borradores=False):
             titulo = markdown.extraer_titulo(cuerpo)
             if titulo:
                 metadatos["titulo"] = titulo
-        paginas.append(Pagina(relativa, metadatos, markdown.convertir(cuerpo)))
+        cuerpo_html, encabezados = markdown.convertir_con_indice(cuerpo)
+        paginas.append(Pagina(relativa, metadatos, cuerpo_html, encabezados))
     return paginas, borradores
 
 
@@ -145,7 +160,9 @@ def _datos_pagina(pagina):
     """Diccionario con lo que una plantilla puede usar de una página."""
     datos = dict(pagina.metadatos)
     datos.update(titulo=pagina.titulo, url=pagina.url, fecha=pagina.fecha,
-                 etiquetas=pagina.etiquetas, resumen=pagina.resumen)
+                 etiquetas=pagina.etiquetas, resumen=pagina.resumen,
+                 indice=[e for e in pagina.encabezados if 2 <= e["nivel"] <= 3],
+                 indice_html=Seguro(markdown.indice_html(pagina.encabezados)))
     return datos
 
 

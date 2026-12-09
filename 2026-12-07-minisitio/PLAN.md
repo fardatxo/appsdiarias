@@ -34,6 +34,11 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   `entrada.html`/`pagina.html`/`base.html`); listado automático de entradas por fecha con
   anterior/siguiente y resumen, páginas por etiqueta, feed RSS 2.0 y comando `nuevo sitio` /
   `nuevo entrada`. Si una plantilla falla, la salida anterior no se borra. 26 tests nuevos (56).
-- [ ] **Día 3 (mié 2026-12-09)** — Servidor y cierre: comando `servir` con `http.server`
-  que reconstruye al detectar cambios, tablas en Markdown, tabla de contenidos, comprobador
-  de enlaces rotos, mejor manejo de errores, más tests y README final.
+- [x] **Día 3 (mié 2026-12-09)** — Servidor y cierre: comando `servir` con `http.server`
+  que vigila los ficheros (fecha y tamaño), reconstruye al guardar y recarga el navegador
+  con un script inyectado (y muestra el error si la construcción falla); tablas en Markdown
+  con alineación; tabla de contenidos con `[indice]` y `pagina.indice`/`pagina.indice_html`;
+  comando `comprobar` y `construir --comprobar` (ficheros y anclas, con línea, código 1 si
+  hay rotos); errores claros (UTF-8, `sitio.json` que no es objeto, `salida` peligrosa,
+  ficheros y puertos); arreglos de ids con entidades (`&`) y negritas en dos líneas;
+  entrada de ejemplo nueva, 31 tests nuevos (87) y README final.
