@@ -11,8 +11,13 @@ class Datos:
     X: np.ndarray
     y: np.ndarray
     nombres: list          # nombre de cada característica
-    clases: list           # nombre de cada clase (índice = etiqueta)
+    clases: list           # nombre de cada clase (índice = etiqueta); vacío en regresión
     descripcion: str
+    tipo: str = "clasificacion"     # "clasificacion" o "regresion"
+
+    @property
+    def es_regresion(self):
+        return self.tipo == "regresion"
 
 
 def _lunas(semilla):
@@ -25,6 +30,22 @@ def _circulos(semilla):
     X, y = datasets.make_circles(n_samples=400, noise=0.12, factor=0.5, random_state=semilla)
     return Datos(X, y, ["x1", "x2"], ["fuera", "dentro"],
                  "un círculo dentro de otro (2D): los cortes rectos lo tienen difícil")
+
+
+def _seno(semilla):
+    """Curva seno con ruido: el ejemplo más claro de cómo un árbol de regresión
+    aproxima una función con escalones."""
+    rng = np.random.default_rng(semilla)
+    x = np.sort(rng.uniform(0, 2 * np.pi, 240))
+    y = np.sin(x) + rng.normal(0, 0.25, len(x))
+    return Datos(x.reshape(-1, 1), y, ["x"], [],
+                 "y = sen(x) + ruido (1D, regresión: se ve cada escalón)", "regresion")
+
+
+def _diabetes(_semilla):
+    b = datasets.load_diabetes()
+    return Datos(b.data.astype(float), b.target.astype(float), list(b.feature_names), [],
+                 "442 pacientes, 10 medidas, progresión de la diabetes al año", "regresion")
 
 
 def _sklearn(cargador, descripcion, clases=None):
@@ -45,6 +66,9 @@ CONJUNTOS = {
                        ["maligno", "benigno"]),
     "lunas": _lunas,
     "circulos": _circulos,
+    # regresión
+    "seno": _seno,
+    "diabetes": _diabetes,
 }
 
 
@@ -64,6 +88,8 @@ def dividir(X, y, proporcion_test=0.25, semilla=0, estratificar=True):
         raise ValueError("proporcion_test debe estar entre 0 y 1")
     rng = np.random.default_rng(semilla)
     y = np.asarray(y)
+    if y.dtype.kind == "f":
+        estratificar = False          # en regresión no hay clases que repartir
     if estratificar:
         test = []
         for c in np.unique(y):

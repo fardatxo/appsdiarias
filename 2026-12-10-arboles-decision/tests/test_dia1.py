@@ -146,7 +146,8 @@ def test_todos_los_conjuntos_cargan():
     for nombre in CONJUNTOS:
         d = cargar(nombre)
         assert len(d.X) == len(d.y) and len(d.nombres) == d.X.shape[1]
-        assert set(np.unique(d.y)) == set(range(len(d.clases)))
+        if not d.es_regresion:
+            assert set(np.unique(d.y)) == set(range(len(d.clases)))
 
 
 def test_division_estratificada_y_reproducible():

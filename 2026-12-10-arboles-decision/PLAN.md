@@ -38,12 +38,16 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   confusión, precisión, recall, F1); CLI `datos` / `entrenar` / `mostrar` / `predecir` /
   `curva` / `frontera`; comparación con scikit-learn; gráficas de sobreajuste y fronteras;
   21 tests y README inicial.
-- [ ] **Día 2 (vie 2026-12-11)** — Regresión y control del sobreajuste: árbol de
-  **regresión** (error cuadrático, predicción = media de la hoja) con un conjunto de
-  regresión (diabetes de scikit-learn y una curva seno con ruido); **validación cruzada
-  k-fold** propia y búsqueda de hiperparámetros en rejilla; **poda por coste-complejidad**
-  (alfa efectivo, secuencia de subárboles, elegir alfa con validación); **importancia de
-  variables** por reducción de impureza; guardar/cargar el árbol en JSON.
+- [x] **Día 2 (vie 2026-12-11)** — Regresión y control del sobreajuste: árbol de
+  **regresión** (error cuadrático, predicción = media de la hoja; idéntico a scikit-learn)
+  con dos conjuntos nuevos (diabetes de scikit-learn y una curva seno con ruido) y métricas
+  MSE/MAE/R²; código común en una clase base; **validación cruzada k-fold** propia
+  (estratificada) y búsqueda de hiperparámetros en rejilla; **poda por coste-complejidad**
+  (alfa efectivo, eslabón más débil, ruta idéntica a `cost_complexity_pruning_path`, alfa
+  elegido por validación y regla de 1 error estándar); **importancia de variables** por
+  reducción de impureza; guardar/cargar el árbol en JSON; CLI `importancia` / `validar` /
+  `podar`, `--guardar` y `--modelo`; gráficas de escalones, poda e importancias; 21 tests
+  nuevos (42 en total).
 - [ ] **Día 3 (sáb 2026-12-12)** — Ensembles por bagging: **bootstrap**, árboles con
   subconjunto aleatorio de características (`max_caracteristicas`), **random forest** de
   clasificación y regresión con voto/media, error **out-of-bag** (OOB) sin conjunto de

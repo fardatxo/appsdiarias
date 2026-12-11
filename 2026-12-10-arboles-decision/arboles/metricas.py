@@ -44,3 +44,24 @@ def texto_confusion(m, clases):
     for i, c in enumerate(clases):
         lineas.append(c[:ancho].ljust(ancho + 2) + "".join(str(v).rjust(ancho) for v in m[i]))
     return "\n".join(lineas)
+
+
+# ---------- regresión ----------
+def mse(y_real, y_pred):
+    """Error cuadrático medio: penaliza mucho los errores grandes."""
+    y_real, y_pred = np.asarray(y_real, float), np.asarray(y_pred, float)
+    return float(np.mean((y_real - y_pred) ** 2))
+
+
+def mae(y_real, y_pred):
+    """Error absoluto medio: cuánto se equivoca de media, en las unidades de y."""
+    y_real, y_pred = np.asarray(y_real, float), np.asarray(y_pred, float)
+    return float(np.mean(np.abs(y_real - y_pred)))
+
+
+def r2(y_real, y_pred):
+    """R² = 1 - SSE/SST. 1 es perfecto; 0 es lo mismo que predecir siempre la media;
+    puede ser negativo si el modelo es peor que eso."""
+    y_real, y_pred = np.asarray(y_real, float), np.asarray(y_pred, float)
+    sst = np.sum((y_real - y_real.mean()) ** 2)
+    return float(1 - np.sum((y_real - y_pred) ** 2) / sst) if sst > 0 else 0.0
