@@ -107,3 +107,69 @@ def curva_poda(hojas, train, test, valid, ruta, titulo="", etiqueta="exactitud",
     fig.tight_layout()
     fig.savefig(ruta)
     plt.close(fig)
+
+
+def curva_n_arboles(filas, ruta, titulo="", etiqueta="exactitud", referencia=None):
+    """Puntuación en test y OOB según el número de árboles del bosque.
+
+    filas: lista de (n_arboles, test, oob). referencia: (texto, valor) de un
+    árbol solo, que se dibuja como línea horizontal.
+    """
+    ks = [f[0] for f in filas]
+    fig, ax = plt.subplots(figsize=(6.5, 4), dpi=90)
+    ax.plot(ks, [f[1] for f in filas], "o-", markersize=3, color=COLORES[1], label="test")
+    if all(f[2] is not None for f in filas):
+        ax.plot(ks, [f[2] for f in filas], "^-", markersize=3, color=COLORES[2],
+                label="out-of-bag (sin usar el test)")
+    if referencia is not None:
+        ax.axhline(referencia[1], color="#a0aec0", linestyle="--", linewidth=1,
+                   label=referencia[0])
+    ax.set_xscale("log")
+    ax.set_xlabel("número de árboles (escala log)")
+    ax.set_ylabel(etiqueta)
+    ax.set_title(titulo, fontsize=10)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(ruta)
+    plt.close(fig)
+
+
+def comparacion(resultados, ruta, titulo="", etiqueta="exactitud test"):
+    """Caja por modelo con las puntuaciones de cada semilla (y los puntos)."""
+    nombres = list(resultados)
+    fig, ax = plt.subplots(figsize=(6.5, 4), dpi=90)
+    ax.boxplot([resultados[n] for n in nombres], widths=0.5)
+    ax.set_xticks(range(1, len(nombres) + 1), nombres)
+    rng = np.random.default_rng(0)
+    for i, n in enumerate(nombres, start=1):
+        ax.scatter(i + rng.uniform(-0.12, 0.12, len(resultados[n])), resultados[n], s=12,
+                   color=COLORES[(i - 1) % len(COLORES)], zorder=3)
+    ax.set_ylabel(etiqueta)
+    ax.set_title(titulo, fontsize=10)
+    ax.grid(alpha=0.3, axis="y")
+    fig.tight_layout()
+    fig.savefig(ruta)
+    plt.close(fig)
+
+
+def importancias_dobles(nombres, impureza, permutacion, desv, ruta, titulo="", maximo=10):
+    """Importancia por impureza (entrenamiento) frente a por permutación (test)."""
+    orden = np.argsort(permutacion)[::-1][:maximo][::-1]
+    pos = np.arange(len(orden))
+    imp_norm = np.asarray(impureza) / max(np.max(impureza), 1e-12)
+    perm_norm = np.asarray(permutacion) / max(np.max(permutacion), 1e-12)
+    fig, ax = plt.subplots(figsize=(6.5, 0.42 * len(orden) + 1.4), dpi=90)
+    ax.barh(pos + 0.2, perm_norm[orden], height=0.4, color=COLORES[1],
+            xerr=np.asarray(desv)[orden] / max(np.max(permutacion), 1e-12),
+            label="permutación (test)")
+    ax.barh(pos - 0.2, imp_norm[orden], height=0.4, color=COLORES[0],
+            label="reducción de impureza (train)")
+    ax.set_yticks(pos, [nombres[i] for i in orden])
+    ax.set_xlabel("importancia relativa (1 = la mayor de cada tipo)")
+    ax.set_title(titulo, fontsize=10)
+    ax.grid(alpha=0.3, axis="x")
+    ax.legend(fontsize=8, loc="lower right")
+    fig.tight_layout()
+    fig.savefig(ruta)
+    plt.close(fig)

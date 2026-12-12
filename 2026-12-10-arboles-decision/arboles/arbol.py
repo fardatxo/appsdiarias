@@ -11,8 +11,9 @@ llega a algún límite (profundidad máxima, mínimo de muestras...).
 - Regresión: impureza = error cuadrático medio (la varianza del nodo); la hoja
   predice la media de los valores que llegan a ella.
 
-Además: importancia de variables, poda por coste-complejidad y guardar/cargar
-en JSON.
+Además: importancia de variables, poda por coste-complejidad, guardar/cargar
+en JSON, subconjunto aleatorio de características en cada nodo (la pieza que
+necesita un random forest) y predicción vectorizada.
 """
 
 import copy
@@ -65,7 +66,7 @@ class Nodo:
 # ---------------------------------------------------------------------------
 # Búsqueda del mejor corte (vectorizada con cumsum)
 # ---------------------------------------------------------------------------
-def mejor_corte(X, y_onehot, criterio="gini", min_muestras_hoja=1):
+def mejor_corte(X, y_onehot, criterio="gini", min_muestras_hoja=1, candidatas=None, m=None):
     """Mejor corte de CLASIFICACIÓN: (caracteristica, umbral, ganancia) o None.
 
     Para cada característica: se ordenan los ejemplos, se acumulan los conteos
@@ -83,10 +84,10 @@ def mejor_corte(X, y_onehot, criterio="gini", min_muestras_hoja=1):
         n_izq = np.arange(1, n)
         return impureza_padre - (n_izq / n) * f(izq) - ((n - n_izq) / n) * f(der)
 
-    return _recorrer_caracteristicas(X, ganancias_de, min_muestras_hoja)
+    return _recorrer_caracteristicas(X, ganancias_de, min_muestras_hoja, candidatas, m)
 
 
-def mejor_corte_regresion(X, y, min_muestras_hoja=1):
+def mejor_corte_regresion(X, y, min_muestras_hoja=1, candidatas=None, m=None):
     """Mejor corte de REGRESIÓN según el error cuadrático medio.
 
     Con sumas acumuladas de y y de y² se obtiene la suma de errores cuadráticos
@@ -107,21 +108,32 @@ def mejor_corte_regresion(X, y, min_muestras_hoja=1):
         sse_der = (total2 - s2) - (total - s) ** 2 / n_der
         return var_padre - (sse_izq + sse_der) / n
 
-    return _recorrer_caracteristicas(X, ganancias_de, min_muestras_hoja)
+    return _recorrer_caracteristicas(X, ganancias_de, min_muestras_hoja, candidatas, m)
 
 
-def _recorrer_caracteristicas(X, ganancias_de, min_muestras_hoja):
-    """Parte común: prueba cada característica y se queda con el mejor corte."""
+def _recorrer_caracteristicas(X, ganancias_de, min_muestras_hoja, candidatas=None, m=None):
+    """Parte común: prueba características y se queda con el mejor corte.
+
+    candidatas: orden en que se prueban las características (por defecto todas,
+    en orden). m: se para tras encontrar `m` características que admiten algún
+    corte (como scikit-learn con `max_features`: si las primeras m elegidas al
+    azar son constantes en el nodo, se sigue buscando entre las demás).
+    """
     n, d = X.shape
-    mejor, mejor_ganancia = None, 0.0
+    candidatas = range(d) if candidatas is None else candidatas
+    m = d if m is None else m
+    mejor, mejor_ganancia, utiles = None, 0.0, 0
     n_izq = np.arange(1, n)
-    for j in range(d):
+    for j in candidatas:
+        if utiles >= m:
+            break
         orden = np.argsort(X[:, j], kind="stable")
         xs = X[orden, j]
         # solo se puede cortar entre dos valores distintos y respetando el mínimo por hoja
         validos = (xs[:-1] < xs[1:]) & (n_izq >= min_muestras_hoja) & (n - n_izq >= min_muestras_hoja)
         if not validos.any():
             continue
+        utiles += 1
         ganancias = np.where(validos, ganancias_de(orden), -np.inf)
         i = int(np.argmax(ganancias))
         # pequeña tolerancia para que errores de redondeo no cambien el empate
@@ -132,6 +144,32 @@ def _recorrer_caracteristicas(X, ganancias_de, min_muestras_hoja):
     return mejor
 
 
+def resolver_max_caracteristicas(valor, d):
+    """Cuántas características se prueban en cada nodo.
+
+    None → todas (árbol normal); "sqrt" → √d; "log2" → log2(d); un entero → ese
+    número; un decimal en (0, 1] → esa fracción de d. Siempre al menos 1.
+    """
+    if valor is None:
+        return d
+    if valor == "sqrt":
+        return max(1, int(np.sqrt(d)))
+    if valor == "log2":
+        return max(1, int(np.log2(d))) if d > 1 else 1
+    if isinstance(valor, (bool, np.bool_)):
+        raise ValueError(f"max_caracteristicas no válido: {valor!r}")
+    if isinstance(valor, (int, np.integer)):
+        if valor < 1:
+            raise ValueError("max_caracteristicas entero debe ser >= 1")
+        return min(int(valor), d)
+    if isinstance(valor, float):
+        if not 0 < valor <= 1:
+            raise ValueError("max_caracteristicas decimal debe estar en (0, 1]")
+        return max(1, int(valor * d))
+    raise ValueError(f"max_caracteristicas no válido: {valor!r} (usa None, 'sqrt', 'log2', "
+                     "un entero o una fracción)")
+
+
 # ---------------------------------------------------------------------------
 # Clase base: todo lo que comparten clasificación y regresión
 # ---------------------------------------------------------------------------
@@ -140,7 +178,7 @@ class _ArbolBase:
     TIPO = ""
 
     def __init__(self, criterio, profundidad_max=None, min_muestras_division=2,
-                 min_muestras_hoja=1, min_ganancia=0.0):
+                 min_muestras_hoja=1, min_ganancia=0.0, max_caracteristicas=None, semilla=None):
         if criterio not in self.CRITERIOS_VALIDOS:
             raise ValueError(f"criterio desconocido: {criterio!r} "
                              f"(usa {', '.join(self.CRITERIOS_VALIDOS)})")
@@ -153,6 +191,9 @@ class _ArbolBase:
         self.min_muestras_division = min_muestras_division
         self.min_muestras_hoja = min_muestras_hoja
         self.min_ganancia = min_ganancia
+        self.max_caracteristicas = max_caracteristicas
+        self.semilla = semilla
+        resolver_max_caracteristicas(max_caracteristicas, 1)     # valida el valor ya
         self.raiz = None
         self.n_caracteristicas_ = None
         self.importancias_ = None
@@ -160,7 +201,8 @@ class _ArbolBase:
     def parametros(self):
         return {"criterio": self.criterio, "profundidad_max": self.profundidad_max,
                 "min_muestras_division": self.min_muestras_division,
-                "min_muestras_hoja": self.min_muestras_hoja, "min_ganancia": self.min_ganancia}
+                "min_muestras_hoja": self.min_muestras_hoja, "min_ganancia": self.min_ganancia,
+                "max_caracteristicas": self.max_caracteristicas, "semilla": self.semilla}
 
     # ---------- entrenamiento ----------
     def entrenar(self, X, y):
@@ -171,6 +213,8 @@ class _ArbolBase:
         if not np.isfinite(X).all():
             raise ValueError("X contiene NaN o infinitos")
         self.n_caracteristicas_ = X.shape[1]
+        self._m = resolver_max_caracteristicas(self.max_caracteristicas, X.shape[1])
+        self._rng = np.random.default_rng(self.semilla)
         y_interno = self._preparar_y(y)
         self.raiz = self._construir(X, y_interno, profundidad=0)
         self._calcular_importancias()
@@ -184,7 +228,11 @@ class _ArbolBase:
                 or (self.profundidad_max is not None and profundidad >= self.profundidad_max)
                 or len(X) < self.min_muestras_division):
             return nodo
-        corte = self._mejor_corte(X, y)
+        if self._m < self.n_caracteristicas_:
+            # random forest: en cada nodo se prueban solo m características al azar
+            corte = self._mejor_corte(X, y, self._rng.permutation(self.n_caracteristicas_), self._m)
+        else:
+            corte = self._mejor_corte(X, y)
         if corte is None or corte[2] < self.min_ganancia:
             return nodo
         j, umbral, gan = corte
@@ -202,7 +250,7 @@ class _ArbolBase:
         """Devuelve (valor del nodo, impureza)."""
         raise NotImplementedError
 
-    def _mejor_corte(self, X, y):
+    def _mejor_corte(self, X, y, candidatas=None, m=None):
         raise NotImplementedError
 
     # ---------- predicción ----------
@@ -223,6 +271,40 @@ class _ArbolBase:
         while not nodo.es_hoja:
             nodo = nodo.izquierda if x[nodo.caracteristica] <= nodo.umbral else nodo.derecha
         return nodo
+
+    def _aplanar(self):
+        """Convierte el árbol en arrays (característica, umbral, hijos, valor).
+
+        Se recalcula en cada llamada (es O(nodos)), así una copia podada nunca
+        usa los arrays viejos.
+        """
+        nodos = list(self._nodos())
+        ids = {id(n): i for i, n in enumerate(nodos)}
+        hoja = np.array([n.es_hoja for n in nodos])
+        carac = np.array([0 if n.es_hoja else n.caracteristica for n in nodos])
+        umbral = np.array([0.0 if n.es_hoja else n.umbral for n in nodos])
+        izq = np.array([-1 if n.es_hoja else ids[id(n.izquierda)] for n in nodos])
+        der = np.array([-1 if n.es_hoja else ids[id(n.derecha)] for n in nodos])
+        valores = np.array([np.asarray(n.valor, dtype=float) for n in nodos])
+        return hoja, carac, umbral, izq, der, valores
+
+    def _valores_hoja(self, X):
+        """Valor de la hoja a la que llega cada fila de X, todas a la vez.
+
+        En vez de bajar ejemplo a ejemplo con un bucle de Python, todos los
+        ejemplos avanzan un nivel por iteración: el bucle da tantas vueltas como
+        profundidad tiene el árbol, no tantas como ejemplos.
+        """
+        hoja, carac, umbral, izq, der, valores = self._aplanar()
+        pos = np.zeros(len(X), dtype=int)          # nodo en el que está cada ejemplo
+        filas = np.arange(len(X))
+        activos = ~hoja[pos]
+        while activos.any():
+            p = pos[activos]
+            va_izq = X[filas[activos], carac[p]] <= umbral[p]
+            pos[activos] = np.where(va_izq, izq[p], der[p])
+            activos = ~hoja[pos]
+        return valores[pos]
 
     def camino(self, x, nombres=None):
         """Lista de preguntas que se hacen para predecir `x` (para explicar)."""
@@ -406,9 +488,9 @@ class ArbolClasificacion(_ArbolBase):
     TIPO = "clasificacion"
 
     def __init__(self, criterio="gini", profundidad_max=None, min_muestras_division=2,
-                 min_muestras_hoja=1, min_ganancia=0.0):
+                 min_muestras_hoja=1, min_ganancia=0.0, max_caracteristicas=None, semilla=None):
         super().__init__(criterio, profundidad_max, min_muestras_division,
-                         min_muestras_hoja, min_ganancia)
+                         min_muestras_hoja, min_ganancia, max_caracteristicas, semilla)
         self.clases_ = None
 
     def _preparar_y(self, y):
@@ -419,13 +501,12 @@ class ArbolClasificacion(_ArbolBase):
         conteos = y_onehot.sum(axis=0)
         return conteos, float(CRITERIOS[self.criterio](conteos))
 
-    def _mejor_corte(self, X, y_onehot):
-        return mejor_corte(X, y_onehot, self.criterio, self.min_muestras_hoja)
+    def _mejor_corte(self, X, y_onehot, candidatas=None, m=None):
+        return mejor_corte(X, y_onehot, self.criterio, self.min_muestras_hoja, candidatas, m)
 
     def predecir_proba(self, X):
         """Probabilidad de cada clase = proporción de clases en la hoja."""
-        X = self._comprobar(X)
-        conteos = np.array([self.hoja_de(x).valor for x in X])
+        conteos = self._valores_hoja(self._comprobar(X))
         return conteos / conteos.sum(axis=1, keepdims=True)
 
     def predecir(self, X):
@@ -455,9 +536,9 @@ class ArbolRegresion(_ArbolBase):
     TIPO = "regresion"
 
     def __init__(self, criterio="mse", profundidad_max=None, min_muestras_division=2,
-                 min_muestras_hoja=1, min_ganancia=0.0):
+                 min_muestras_hoja=1, min_ganancia=0.0, max_caracteristicas=None, semilla=None):
         super().__init__(criterio, profundidad_max, min_muestras_division,
-                         min_muestras_hoja, min_ganancia)
+                         min_muestras_hoja, min_ganancia, max_caracteristicas, semilla)
 
     def _preparar_y(self, y):
         y = np.asarray(y, dtype=float)
@@ -469,12 +550,11 @@ class ArbolRegresion(_ArbolBase):
         media = float(y.mean())
         return media, float(np.mean((y - media) ** 2))
 
-    def _mejor_corte(self, X, y):
-        return mejor_corte_regresion(X, y, self.min_muestras_hoja)
+    def _mejor_corte(self, X, y, candidatas=None, m=None):
+        return mejor_corte_regresion(X, y, self.min_muestras_hoja, candidatas, m)
 
     def predecir(self, X):
-        X = self._comprobar(X)
-        return np.array([self.hoja_de(x).valor for x in X], dtype=float)
+        return self._valores_hoja(self._comprobar(X)).astype(float)
 
     def puntuar(self, X, y):
         """Coeficiente de determinación R² (1 = perfecto, 0 = como predecir la media)."""

@@ -48,11 +48,14 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   reducción de impureza; guardar/cargar el árbol en JSON; CLI `importancia` / `validar` /
   `podar`, `--guardar` y `--modelo`; gráficas de escalones, poda e importancias; 21 tests
   nuevos (42 en total).
-- [ ] **Día 3 (sáb 2026-12-12)** — Ensembles por bagging: **bootstrap**, árboles con
-  subconjunto aleatorio de características (`max_caracteristicas`), **random forest** de
-  clasificación y regresión con voto/media, error **out-of-bag** (OOB) sin conjunto de
-  validación, importancia por permutación, curva de exactitud según el número de árboles y
-  comparación árbol solo vs bagging vs bosque con varias semillas.
+- [x] **Día 3 (sáb 2026-12-12)** — Ensembles por bagging: **bootstrap**, árboles con
+  subconjunto aleatorio de características (`max_caracteristicas`: sqrt, log2, entero o
+  fracción; sigue buscando si las elegidas son constantes), **random forest** de
+  clasificación y regresión con voto suave/media (y votos y dispersión por ejemplo), error
+  **out-of-bag** (OOB) sin conjunto de validación, importancia por permutación, curva de
+  test y OOB según el número de árboles y comparación árbol solo vs bagging vs bosque con 10
+  semillas; extra: **predicción vectorizada** (todos los ejemplos bajan un nivel a la vez);
+  CLI `bosque` / `arboles` / `comparar` / `permutacion`; 38 tests nuevos (80 en total).
 - [ ] **Día 4 (dom 2026-12-13)** — Boosting, demo y cierre: **gradient boosting** para
   regresión y clasificación binaria (árboles pequeños que corrigen los residuos, tasa de
   aprendizaje), **AdaBoost** con tocones, curva de error según iteraciones; demo web con

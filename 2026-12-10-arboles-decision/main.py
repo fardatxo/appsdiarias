@@ -12,6 +12,11 @@ Uso:
     python main.py importancia [--datos cancer]               # qué variables usa el árbol
     python main.py validar  [--datos cancer] [--k 5]          # validación cruzada + rejilla
     python main.py podar    [--datos cancer] [--k 5]          # poda por coste-complejidad
+    python main.py bosque   [--datos cancer] [--arboles 100] [--max-carac sqrt]
+                            [--valores ...]                   # random forest + OOB
+    python main.py arboles  [--datos cancer] [--max 300]      # puntuación vs nº de árboles
+    python main.py comparar [--datos cancer] [--semillas 10]  # árbol vs bagging vs bosque
+    python main.py permutacion [--datos cancer]               # importancia por permutación
 
 Los conjuntos `seno` y `diabetes` son de regresión: el árbol predice un número
 (la media de la hoja) y se mide con MSE, MAE y R².
@@ -25,6 +30,8 @@ import numpy as np
 
 from arboles import graficas
 from arboles.arbol import ArbolClasificacion, ArbolRegresion, cargar_arbol
+from arboles.bosque import (BosqueClasificacion, BosqueRegresion, comparar_modelos,
+                            importancia_permutacion)
 from arboles.datos import CONJUNTOS, cargar, dividir
 from arboles.metricas import (informe_por_clase, mae, matriz_confusion, mse, r2,
                               texto_confusion)
@@ -40,6 +47,29 @@ def profundidad(valor):
     if v < 0:
         raise argparse.ArgumentTypeError("la profundidad debe ser >= 0 (0 = sin límite)")
     return v or None
+
+
+def max_carac(valor):
+    """--max-carac: sqrt, log2, todas, un entero (nº de características) o una fracción."""
+    if valor in ("sqrt", "log2", "defecto"):
+        return valor
+    if valor == "todas":
+        return None
+    try:
+        v = int(valor)
+        if v < 1:
+            raise argparse.ArgumentTypeError("el número de características debe ser >= 1")
+        return v
+    except ValueError:
+        pass
+    try:
+        v = float(valor)
+        if not 0 < v <= 1:
+            raise argparse.ArgumentTypeError("la fracción debe estar en (0, 1]")
+        return v
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            "usa sqrt, log2, todas, un entero o una fracción (0.33)") from None
 
 
 def clase_y_criterio(datos, criterio):
@@ -319,6 +349,160 @@ def cmd_podar(args):
         print(f"Árbol podado guardado en {args.guardar}")
 
 
+# ---------------------------------------------------------------------------
+# Día 3: bagging y random forest
+# ---------------------------------------------------------------------------
+def crear_bosque(datos, args, max_caracteristicas="defecto", n_arboles=None, semilla=None):
+    """Bosque del tipo adecuado (clasificación o regresión) con las opciones de la CLI."""
+    _, criterio = clase_y_criterio(datos, args.criterio)
+    Bosque = BosqueRegresion if datos.es_regresion else BosqueClasificacion
+    if max_caracteristicas == "defecto":
+        max_caracteristicas = args.max_carac
+    if max_caracteristicas == "defecto":            # sin --max-carac: lo habitual
+        max_caracteristicas = 1 / 3 if datos.es_regresion else "sqrt"
+    return Bosque(n_arboles=n_arboles or args.arboles, max_caracteristicas=max_caracteristicas,
+                  profundidad_max=args.profundidad, min_muestras_hoja=args.min_hoja,
+                  criterio=None if datos.es_regresion else criterio,
+                  semilla=args.semilla if semilla is None else semilla)
+
+
+def texto_max_carac(bosque):
+    m = bosque.max_caracteristicas
+    if m is None:
+        return "todas (bagging)"
+    return f"{m:.2f}" if isinstance(m, float) else str(m)
+
+
+def cmd_bosque(args):
+    datos = cargar(args.datos, args.semilla)
+    Xtr, Xte, ytr, yte = dividir(datos.X, datos.y, args.test, args.semilla)
+    Clase, criterio = clase_y_criterio(datos, args.criterio)
+    metrica = nombre_metrica(datos)
+    bosque = crear_bosque(datos, args).entrenar(Xtr, ytr)
+    arbol = Clase(criterio=criterio, profundidad_max=args.profundidad,
+                  min_muestras_hoja=args.min_hoja).entrenar(Xtr, ytr)
+    oob, cobertura = bosque.puntuacion_oob()
+    hojas = np.mean([a.n_hojas for a in bosque.arboles_])
+    print(f"Conjunto: {args.datos} ({len(Xtr)} entrenamiento / {len(Xte)} test)")
+    print(f"Bosque: {bosque.n_arboles} árboles, características por nodo: "
+          f"{texto_max_carac(bosque)}, {hojas:.0f} hojas de media por árbol\n")
+    print(f"{'':22s}{'train':>8s}{'test':>8s}{'OOB':>8s}   ({metrica})")
+    print(f"{'un árbol':22s}{arbol.puntuar(Xtr, ytr):8.3f}{arbol.puntuar(Xte, yte):8.3f}")
+    print(f"{'bosque':22s}{bosque.puntuar(Xtr, ytr):8.3f}{bosque.puntuar(Xte, yte):8.3f}"
+          f"{oob:8.3f}")
+    print(f"\nOOB: cada ejemplo de entrenamiento se predice solo con los árboles que no lo "
+          f"vieron ({cobertura:.0%} de los ejemplos tienen al menos uno).")
+    if args.sklearn:
+        from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+        Sk = RandomForestRegressor if datos.es_regresion else RandomForestClassifier
+        sk = Sk(n_estimators=bosque.n_arboles, max_features=bosque.max_caracteristicas,
+                max_depth=args.profundidad, min_samples_leaf=args.min_hoja, oob_score=True,
+                random_state=args.semilla).fit(Xtr, ytr)
+        print(f"{'scikit-learn':22s}{sk.score(Xtr, ytr):8.3f}{sk.score(Xte, yte):8.3f}"
+              f"{sk.oob_score_:8.3f}")
+        print("(los números no son idénticos: el azar de las muestras es distinto)")
+    if args.valores:
+        x = np.array([float(v) for v in args.valores.split(",")])
+        if len(x) != Xtr.shape[1]:
+            sys.exit(f"error: se esperaban {Xtr.shape[1]} valores, llegaron {len(x)}")
+        print("\nPredicción del ejemplo:")
+        if datos.es_regresion:
+            print(f"  {bosque.predecir(x)[0]:.3f}  (los árboles discrepan con una desviación "
+                  f"típica de {bosque.dispersion(x)[0]:.3f})")
+        else:
+            votos = bosque.votos(x)
+            proba = bosque.predecir_proba(x)[0]
+            print(f"  {datos.clases[int(bosque.predecir(x)[0])]}")
+            for c, nombre in enumerate(datos.clases):
+                print(f"  {nombre:12s} {votos[c]:4d} votos  prob. media {proba[c]:6.1%}")
+    CARPETA_GRAFICAS.mkdir(exist_ok=True)
+    if datos.X.shape[1] == 2 and not datos.es_regresion:
+        ruta = CARPETA_GRAFICAS / f"frontera_{args.datos}_bosque.png"
+        graficas.frontera(bosque, datos.X, datos.y, datos.clases, ruta,
+                          f"{args.datos}, bosque de {bosque.n_arboles} árboles: "
+                          f"train {bosque.puntuar(Xtr, ytr):.2f} / test {bosque.puntuar(Xte, yte):.2f}",
+                          resolucion=150)
+        print(f"\nFrontera → {ruta_relativa(ruta)}")
+    elif datos.es_regresion and datos.X.shape[1] == 1:
+        ruta = CARPETA_GRAFICAS / f"bosque_{args.datos}.png"
+        graficas.regresion_1d(
+            [(f"un árbol: R² test {arbol.puntuar(Xte, yte):.2f}", arbol),
+             (f"bosque ({bosque.n_arboles}): R² test {bosque.puntuar(Xte, yte):.2f}", bosque)],
+            datos.X, datos.y, ruta, f"{args.datos}: la media de muchos escalones suaviza")
+        print(f"\nGráfica → {ruta_relativa(ruta)}")
+
+
+def cmd_arboles(args):
+    datos = cargar(args.datos, args.semilla)
+    Xtr, Xte, ytr, yte = dividir(datos.X, datos.y, args.test, args.semilla)
+    Clase, criterio = clase_y_criterio(datos, args.criterio)
+    metrica = nombre_metrica(datos)
+    bosque = crear_bosque(datos, args, n_arboles=args.max).entrenar(Xtr, ytr)
+    pasos = sorted({k for k in (1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300,
+                                500, 1000) if k <= args.max} | {args.max})
+    filas = bosque.curva_n_arboles(Xte, yte, pasos)
+    arbol = Clase(criterio=criterio, profundidad_max=args.profundidad,
+                  min_muestras_hoja=args.min_hoja).entrenar(Xtr, ytr)
+    print(f"{args.datos}: {metrica} según el número de árboles "
+          f"(características por nodo: {texto_max_carac(bosque)})\n")
+    print(f"{'árboles':>8s}{'test':>8s}{'OOB':>8s}")
+    for k, test, oob in filas:
+        print(f"{k:8d}{test:8.3f}{'' if oob is None else f'{oob:8.3f}'}")
+    print(f"\nUn árbol solo (mismos límites): {arbol.puntuar(Xte, yte):.3f}")
+    CARPETA_GRAFICAS.mkdir(exist_ok=True)
+    ruta = CARPETA_GRAFICAS / f"n_arboles_{args.datos}.png"
+    graficas.curva_n_arboles(filas, ruta, f"{args.datos}: random forest según nº de árboles",
+                             metrica, ("un árbol solo (test)", arbol.puntuar(Xte, yte)))
+    print(f"Gráfica guardada en {ruta_relativa(ruta)}")
+
+
+def cmd_comparar(args):
+    datos = cargar(args.datos, 0)
+    Clase, criterio = clase_y_criterio(datos, args.criterio)
+    metrica = nombre_metrica(datos)
+    fabricas = {
+        "un árbol": lambda s: Clase(criterio=criterio, profundidad_max=args.profundidad,
+                                    min_muestras_hoja=args.min_hoja),
+        "bagging": lambda s: crear_bosque(datos, args, max_caracteristicas=None, semilla=s),
+        "random forest": lambda s: crear_bosque(datos, args, semilla=s),
+    }
+    semillas = list(range(args.semillas))
+    res = comparar_modelos(fabricas, lambda s: cargar(args.datos, s), dividir, semillas,
+                           args.test)
+    print(f"{args.datos}: {metrica} en test con {len(semillas)} particiones distintas "
+          f"({args.arboles} árboles por bosque)\n")
+    print(f"{'modelo':16s}{'media':>8s}{'desv.':>8s}{'mín':>8s}{'máx':>8s}")
+    for nombre, v in res.items():
+        print(f"{nombre:16s}{v.mean():8.3f}{v.std():8.3f}{v.min():8.3f}{v.max():8.3f}")
+    gana = np.mean(res["random forest"] > res["un árbol"])
+    print(f"\nEl bosque supera al árbol solo en {gana:.0%} de las particiones.")
+    CARPETA_GRAFICAS.mkdir(exist_ok=True)
+    ruta = CARPETA_GRAFICAS / f"comparar_{args.datos}.png"
+    graficas.comparacion(res, ruta, f"{args.datos}: {len(semillas)} particiones train/test",
+                         f"{metrica} test")
+    print(f"Gráfica guardada en {ruta_relativa(ruta)}")
+
+
+def cmd_permutacion(args):
+    datos = cargar(args.datos, args.semilla)
+    Xtr, Xte, ytr, yte = dividir(datos.X, datos.y, args.test, args.semilla)
+    bosque = crear_bosque(datos, args).entrenar(Xtr, ytr)
+    medias, desv = importancia_permutacion(bosque, Xte, yte, args.repeticiones, args.semilla)
+    impureza = bosque.importancias_
+    print(f"{args.datos}: bosque de {bosque.n_arboles} árboles, {nombre_metrica(datos)} "
+          f"test {bosque.puntuar(Xte, yte):.3f}\n")
+    print(f"{'variable':26s}{'caída al permutar':>18s}{'impureza':>10s}")
+    for j in np.argsort(medias)[::-1][: args.top]:
+        print(f"{datos.nombres[j][:26]:26s}{medias[j]:10.3f} ± {desv[j]:.3f}{impureza[j]:10.3f}")
+    negativas = int(np.sum(medias <= 0))
+    print(f"\n{negativas} variables no empeoran nada (o mejoran por azar) al permutarlas.")
+    CARPETA_GRAFICAS.mkdir(exist_ok=True)
+    ruta = CARPETA_GRAFICAS / f"permutacion_{args.datos}.png"
+    graficas.importancias_dobles(datos.nombres, impureza, medias, desv, ruta,
+                                 f"{args.datos}: dos formas de medir la importancia")
+    print(f"Gráfica guardada en {ruta_relativa(ruta)}")
+
+
 def crear_parser():
     p = argparse.ArgumentParser(description="Árboles de decisión desde cero (CART)")
     sub = p.add_subparsers(dest="comando", required=True)
@@ -372,6 +556,33 @@ def crear_parser():
     sp.add_argument("--sklearn", action="store_true", help="compara la ruta con scikit-learn")
     sp.add_argument("--guardar", help="guarda el árbol podado en un JSON")
     sp.set_defaults(func=cmd_podar)
+
+    def bosque_comunes(sp, arboles=100):
+        comunes(sp, datos="cancer", prof=None)
+        sp.add_argument("--arboles", type=int, default=arboles, help="número de árboles")
+        sp.add_argument("--max-carac", type=max_carac, default="defecto",
+                        help="características por nodo: sqrt (defecto en clasificación), "
+                             "log2, todas (= bagging), un entero o una fracción "
+                             "(1/3 por defecto en regresión)")
+
+    sp = sub.add_parser("bosque", help="entrena un random forest y mide el error OOB")
+    bosque_comunes(sp)
+    sp.add_argument("--sklearn", action="store_true", help="compara con scikit-learn")
+    sp.add_argument("--valores", help="predice un ejemplo (valores separados por comas)")
+    sp.set_defaults(func=cmd_bosque)
+    sp = sub.add_parser("arboles", help="puntuación test y OOB según el número de árboles")
+    bosque_comunes(sp)
+    sp.add_argument("--max", type=int, default=300, help="número máximo de árboles")
+    sp.set_defaults(func=cmd_arboles)
+    sp = sub.add_parser("comparar", help="árbol vs bagging vs random forest, varias semillas")
+    bosque_comunes(sp, arboles=50)
+    sp.add_argument("--semillas", type=int, default=10, help="número de particiones")
+    sp.set_defaults(func=cmd_comparar)
+    sp = sub.add_parser("permutacion", help="importancia por permutación frente a impureza")
+    bosque_comunes(sp)
+    sp.add_argument("--repeticiones", type=int, default=5)
+    sp.add_argument("--top", type=int, default=10)
+    sp.set_defaults(func=cmd_permutacion)
     return p
 
 
@@ -379,6 +590,9 @@ def main(argv=None):
     args = crear_parser().parse_args(argv)
     if getattr(args, "k", 5) < 2:
         sys.exit("error: --k debe ser al menos 2")
+    for opcion in ("arboles", "max", "semillas", "repeticiones"):
+        if getattr(args, opcion, 1) < 1:
+            sys.exit(f"error: --{opcion} debe ser al menos 1")
     try:
         args.func(args)
     except ValueError as e:

@@ -1,12 +1,13 @@
 # arboles-decision 🌳
 
-> 🚧 Proyecto en curso (día 2 de 4). Plan completo en [PLAN.md](PLAN.md).
+> 🚧 Proyecto en curso (día 3 de 4). Plan completo en [PLAN.md](PLAN.md).
 
 Árboles de decisión **desde cero** con numpy (algoritmo CART) para **clasificación y
 regresión**, evaluados con train/test y validación cruzada, con **poda** por
 coste-complejidad e importancia de variables, y comparados con scikit-learn (la regresión,
-la ruta de poda y las importancias salen idénticas). En los próximos días: random forest y
-gradient boosting.
+la ruta de poda y las importancias salen idénticas). Encima de ellos, **ensembles**: bagging
+y **random forest** con error out-of-bag e importancia por permutación. Mañana: gradient
+boosting, AdaBoost y una demo web.
 
 ## ¿Qué es un árbol de decisión?
 
@@ -58,7 +59,14 @@ python main.py frontera --datos seno --profundidades 1,3,0   # escalones de la r
 python main.py importancia --datos cancer
 python main.py validar --datos cancer --k 5                  # rejilla profundidad × min_hoja
 python main.py podar --datos diabetes --sklearn              # poda con alfa por validación
-python -m pytest -q                                          # 42 tests
+# día 3: bagging y random forest
+python main.py bosque --datos cancer --sklearn               # train / test / OOB
+python main.py bosque --datos iris --valores 6.3,2.8,5.0,1.6 # votos de cada árbol
+python main.py bosque --datos lunas                          # frontera del bosque
+python main.py arboles --datos cancer --max 300              # curva según nº de árboles
+python main.py comparar --datos diabetes --semillas 10       # árbol vs bagging vs bosque
+python main.py permutacion --datos diabetes                  # importancia por permutación
+python -m pytest -q                                          # 80 tests
 ```
 
 `--profundidad 0` significa sin límite. Todos los comandos aceptan `--criterio`
@@ -192,8 +200,8 @@ normalizando a 1 se obtiene qué variables usa de verdad el árbol (igual que
 
 En cáncer (profundidad 4) `worst_concave_points` aporta el 75 % de la reducción de
 impureza; solo 9 de las 30 medidas llegan a usarse. Ojo: esta importancia se calcula con
-los datos de entrenamiento y favorece a variables con muchos valores distintos; mañana se
-añade la importancia por permutación, que no tiene ese sesgo.
+los datos de entrenamiento y favorece a variables con muchos valores distintos; más abajo
+está la importancia por permutación, que no tiene ese sesgo.
 
 ## Guardar y cargar
 
@@ -201,17 +209,135 @@ añade la importancia por permutación, que no tiene ese sesgo.
 parámetros, clases y cada nodo con su característica, umbral e hijos. `predecir --modelo
 arbol.json` lo usa sin volver a entrenar.
 
+## Bagging y random forest
+
+Un árbol profundo es **inestable**: cambia unos pocos datos y sale otro árbol muy distinto
+(mucha *varianza*). La idea de los ensembles es entrenar **muchos árboles distintos y
+promediarlos**: los errores "al azar" de cada uno se compensan y el promedio es mucho más
+estable. Para que los árboles salgan distintos con los mismos datos se usan dos trucos:
+
+1. **Bootstrap** (*bagging* = *bootstrap aggregating*): cada árbol se entrena con una
+   muestra **con reemplazo** del mismo tamaño que los datos. Unos ejemplos salen repetidos y
+   otros no salen: la probabilidad de que un ejemplo no salga nunca es (1 − 1/n)ⁿ ≈ 1/e ≈
+   **36.8 %** (un test lo comprueba con 20 000 ejemplos).
+2. **Subconjunto aleatorio de características** (lo que añade el *random forest*): en cada
+   nodo el árbol solo puede elegir entre `m` características al azar (por defecto √d en
+   clasificación y d/3 en regresión). Así no todos los árboles empiezan preguntando por la
+   misma variable dominante, se parecen menos entre sí y **promediar árboles poco
+   correlacionados reduce más la varianza**. En `arbol.py` es el parámetro
+   `max_caracteristicas`; si las `m` elegidas son constantes en ese nodo se sigue buscando
+   entre las demás, como hace scikit-learn.
+
+La predicción del bosque es la **media**: de los valores en regresión y de las
+probabilidades en clasificación ("voto suave"). Con `--valores` se ven los votos:
+
+```
+Predicción del ejemplo:            (iris, 100 árboles)
+  versicolor
+  setosa          0 votos  prob. media   0.0%
+  versicolor     59 votos  prob. media  59.0%
+  virginica      41 votos  prob. media  41.0%
+```
+
+En regresión, la desviación típica entre árboles da una idea de la **duda** del bosque.
+
+### Error out-of-bag (OOB): validación gratis
+
+Cada ejemplo de entrenamiento queda fuera de ~37 % de los árboles. Si lo predices **solo con
+esos árboles** (que nunca lo vieron), obtienes una estimación honesta del error sin apartar
+datos para validar. Resultados reales (semilla 0, 100 árboles, sin límite de profundidad):
+
+| Conjunto | Un árbol (test) | Bosque: train | Bosque: test | Bosque: OOB | scikit-learn (test / OOB) |
+|----------|-----------------|---------------|--------------|-------------|---------------------------|
+| cáncer (exactitud) | 0.937 | 1.000 | **0.979** | 0.946 | 0.986 / 0.960 |
+| lunas (exactitud)  | 0.830 | 1.000 | **0.930** | 0.893 | 0.920 / 0.897 |
+| diabetes (R²)      | −0.223 | 0.923 | **0.442** | 0.430 | 0.467 / 0.432 |
+| seno (R²)          | 0.656 | 0.973 | **0.750** | 0.803 | 0.747 / 0.813 |
+
+El bosque acierta el 100 % del entrenamiento (cada árbol se lo ha memorizado), por eso la
+puntuación de *train* no sirve para nada; la **OOB** sí se parece a la de test. Con
+scikit-learn no sale idéntico porque el azar de las muestras es distinto, pero los números
+están en el mismo rango. En diabetes, donde un árbol solo era **peor que predecir la media**,
+el bosque llega a R² 0.44 sin tocar ningún hiperparámetro.
+
+### ¿Cuántos árboles?
+
+![n árboles](graficas/n_arboles_cancer.png)
+
+| árboles | 1 | 3 | 10 | 30 | 100 | 300 |
+|---------|---|---|----|----|-----|-----|
+| exactitud test (cáncer) | 0.908 | 0.951 | 0.979 | 0.979 | 0.979 | 0.986 |
+| exactitud OOB  (cáncer) | 0.895 | 0.916 | 0.919 | 0.944 | 0.946 | 0.951 |
+
+Un bosque de un solo árbol es *peor* que un árbol normal (ve menos datos y menos
+características), pero con ~10-30 árboles ya supera claramente al árbol solo (0.937). A
+partir de ahí la curva se aplana: **añadir árboles no produce sobreajuste**, solo cuesta más
+tiempo. (Para la curva se entrena un único bosque de 300 árboles y se evalúan sus primeros k
+árboles.)
+
+### Árbol vs bagging vs random forest con 10 particiones
+
+Un solo train/test puede tener suerte. `comparar` repite todo con 10 particiones distintas
+(50 árboles por bosque):
+
+| Conjunto | Un árbol | Bagging | Random forest |
+|----------|----------|---------|---------------|
+| cáncer (exactitud) | 0.920 ± 0.023 | 0.949 ± 0.025 | **0.957 ± 0.019** |
+| lunas (exactitud)  | 0.887 ± 0.041 | 0.905 ± 0.027 | **0.911 ± 0.027** |
+| diabetes (R²)      | −0.172 ± 0.120 | 0.427 ± 0.080 | **0.443 ± 0.065** |
+
+![comparación](graficas/comparar_diabetes.png)
+
+El bosque gana al árbol solo en el 100 % de las particiones en cáncer y diabetes (80 % en
+lunas, que solo tiene 2 características y deja poco margen al truco de `m`). Fíjate también
+en la **desviación**: los ensembles no solo aciertan más, sino que dependen menos de la
+partición. El salto grande lo da el bagging; el subconjunto de características añade un
+poco más.
+
+La frontera del bosque en las lunas es mucho más suave que la de un árbol sin límite (test
+0.93 frente a 0.83):
+
+![frontera bosque](graficas/frontera_lunas_bosque.png)
+
+### Importancia por permutación
+
+La importancia por reducción de impureza se mide en entrenamiento. La **importancia por
+permutación** se mide en **test**: se desordena una columna (se rompe su relación con `y`
+sin cambiar su distribución) y se mira cuánto empeora la puntuación. Si no empeora, el
+modelo no la necesita. Sirve para cualquier modelo que tenga `puntuar`.
+
+![permutación diabetes](graficas/permutacion_diabetes.png)
+
+En diabetes, permutar `s5` hace caer el R² en 0.156 y `bmi` en 0.101, mientras que `age` y
+`s1` no empeoran nada (incluso mejoran un pelo por azar), aunque la impureza les daba un
+6 % a cada una: el bosque las usaba para memorizar el entrenamiento. En cáncer
+(`graficas/permutacion_cancer.png`) casi todas las caídas son pequeñas porque muchas medidas
+están **correlacionadas** (radio, perímetro y área miden casi lo mismo): si desordenas una,
+el bosque tira de su "gemela". Es la gran limitación de este método.
+
+### Predicción vectorizada
+
+Con 100 árboles y una malla de 22 500 puntos para dibujar una frontera, bajar ejemplo a
+ejemplo con un bucle de Python sería lentísimo. Ahora el árbol se "aplana" en arrays
+(característica, umbral, hijo izquierdo, hijo derecho, valor) y **todos los ejemplos bajan
+un nivel a la vez**: el bucle da tantas vueltas como profundidad tiene el árbol, no tantas
+como ejemplos. Un test comprueba que da exactamente lo mismo que el recorrido de uno en uno.
+
 ## Estructura
 
 ```
 arboles/
   criterios.py   Gini, entropía, error y ganancia (vectorizados)
   arbol.py       Nodo, mejor corte (clasificación y regresión), clase base con poda,
-                 importancias y JSON; ArbolClasificacion, ArbolRegresion, cargar_arbol
+                 importancias, JSON, subconjunto aleatorio de características y
+                 predicción vectorizada; ArbolClasificacion, ArbolRegresion, cargar_arbol
+  bosque.py      bootstrap, bagging y random forest (clasificación y regresión),
+                 error OOB, curva por nº de árboles, importancia por permutación
   validacion.py  k-fold, validación cruzada, búsqueda en rejilla y elección de alfa
   datos.py       conjuntos de datos y partición train/test estratificada
   metricas.py    exactitud, matriz de confusión, precisión/recall/F1, MSE/MAE/R²
-  graficas.py    fronteras, escalones, curvas de profundidad y poda, importancias
+  graficas.py    fronteras, escalones, curvas de profundidad, poda y nº de árboles,
+                 importancias, comparación por semillas
 main.py          CLI
 tests/           pytest
 graficas/        PNG generados por la CLI
