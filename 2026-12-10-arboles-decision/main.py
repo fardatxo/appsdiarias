@@ -17,6 +17,10 @@ Uso:
     python main.py arboles  [--datos cancer] [--max 300]      # puntuación vs nº de árboles
     python main.py comparar [--datos cancer] [--semillas 10]  # árbol vs bagging vs bosque
     python main.py permutacion [--datos cancer]               # importancia por permutación
+    python main.py boosting [--datos cancer] [--iter 200] [--tasa 0.1] [--profundidad 3]
+                            [--submuestra 1.0] [--sklearn]    # gradient boosting
+    python main.py adaboost [--datos lunas] [--iter 200] [--sklearn]   # AdaBoost con tocones
+    python main.py tasas    [--datos cancer] [--tasas 1,0.3,0.1,0.03]  # efecto de la tasa
 
 Los conjuntos `seno` y `diabetes` son de regresión: el árbol predice un número
 (la media de la hoja) y se mide con MSE, MAE y R².
@@ -30,6 +34,7 @@ import numpy as np
 
 from arboles import graficas
 from arboles.arbol import ArbolClasificacion, ArbolRegresion, cargar_arbol
+from arboles.boosting import AdaBoost, GradientBoostingClasificacion, GradientBoostingRegresion
 from arboles.bosque import (BosqueClasificacion, BosqueRegresion, comparar_modelos,
                             importancia_permutacion)
 from arboles.datos import CONJUNTOS, cargar, dividir
@@ -466,6 +471,11 @@ def cmd_comparar(args):
         "bagging": lambda s: crear_bosque(datos, args, max_caracteristicas=None, semilla=s),
         "random forest": lambda s: crear_bosque(datos, args, semilla=s),
     }
+    # boosting (100 iteraciones, tasa 0.1, árboles de profundidad 3 / tocones)
+    if datos.es_regresion or len(datos.clases) == 2:
+        fabricas["grad. boosting"] = lambda s: crear_boosting(datos, 100, 0.1, 3, semilla=s)
+    if not datos.es_regresion:
+        fabricas["adaboost"] = lambda s: AdaBoost(n_iteraciones=100)
     semillas = list(range(args.semillas))
     res = comparar_modelos(fabricas, lambda s: cargar(args.datos, s), dividir, semillas,
                            args.test)
@@ -476,6 +486,8 @@ def cmd_comparar(args):
         print(f"{nombre:16s}{v.mean():8.3f}{v.std():8.3f}{v.min():8.3f}{v.max():8.3f}")
     gana = np.mean(res["random forest"] > res["un árbol"])
     print(f"\nEl bosque supera al árbol solo en {gana:.0%} de las particiones.")
+    mejor = max(res, key=lambda k: res[k].mean())
+    print(f"Mejor media: {mejor}.")
     CARPETA_GRAFICAS.mkdir(exist_ok=True)
     ruta = CARPETA_GRAFICAS / f"comparar_{args.datos}.png"
     graficas.comparacion(res, ruta, f"{args.datos}: {len(semillas)} particiones train/test",
@@ -500,6 +512,190 @@ def cmd_permutacion(args):
     ruta = CARPETA_GRAFICAS / f"permutacion_{args.datos}.png"
     graficas.importancias_dobles(datos.nombres, impureza, medias, desv, ruta,
                                  f"{args.datos}: dos formas de medir la importancia")
+    print(f"Gráfica guardada en {ruta_relativa(ruta)}")
+
+
+# ---------------------------------------------------------------------------
+# Día 4: boosting
+# ---------------------------------------------------------------------------
+def crear_boosting(datos, n_iter, tasa, prof, min_hoja=1, submuestra=1.0, semilla=0,
+                   validacion=0.0, paciencia=10):
+    """Gradient boosting de regresión o de clasificación binaria."""
+    if not datos.es_regresion and len(datos.clases) != 2:
+        raise ValueError(f"gradient boosting aquí es solo binario y el conjunto tiene "
+                         f"{len(datos.clases)} clases; prueba adaboost o bosque")
+    Clase = GradientBoostingRegresion if datos.es_regresion else GradientBoostingClasificacion
+    return Clase(n_iteraciones=n_iter, tasa=tasa, profundidad_max=prof,
+                 min_muestras_hoja=min_hoja, submuestra=submuestra, validacion=validacion,
+                 paciencia=paciencia, semilla=semilla)
+
+
+class _Etapa:
+    """Adaptador: un modelo de boosting que solo usa sus primeras k iteraciones."""
+
+    def __init__(self, modelo, k):
+        self.modelo, self.k = modelo, k
+
+    def predecir(self, X):
+        return self.modelo.predecir(X, self.k)
+
+
+def cmd_boosting(args):
+    datos = cargar(args.datos, args.semilla)
+    Xtr, Xte, ytr, yte = dividir(datos.X, datos.y, args.test, args.semilla)
+    metrica = nombre_metrica(datos)
+    nombre_perdida = "MSE" if datos.es_regresion else "log-loss"
+    gb = crear_boosting(datos, args.iter, args.tasa, args.profundidad, args.min_hoja,
+                        args.submuestra, args.semilla, args.parada,
+                        args.paciencia).entrenar(Xtr, ytr)
+    Clase, criterio = clase_y_criterio(datos, None)
+    arbol = Clase(criterio=criterio).entrenar(Xtr, ytr)
+    bosque = (BosqueRegresion(100, semilla=args.semilla) if datos.es_regresion
+              else BosqueClasificacion(100, semilla=args.semilla)).entrenar(Xtr, ytr)
+    curva_tr, curva_te = gb.curva_iteraciones(Xtr, ytr), gb.curva_iteraciones(Xte, yte)
+    print(f"Conjunto: {args.datos} ({len(Xtr)} entrenamiento / {len(Xte)} test)")
+    prof_txt = "sin límite" if gb.profundidad_max is None else gb.profundidad_max
+    print(f"Gradient boosting: {len(gb.arboles_)} árboles de profundidad {prof_txt}, "
+          f"tasa {gb.tasa}, submuestra {gb.submuestra}")
+    if gb.mejor_iteracion_ is not None:
+        print(f"Parada temprana: {gb.validacion:.0%} del entrenamiento como validación; "
+              f"se probaron {len(gb.curva_validacion_)} iteraciones y se queda con "
+              f"{gb.mejor_iteracion_} ({nombre_perdida} validación "
+              f"{min(gb.curva_validacion_):.4f}).")
+    print()
+    print(f"{'iteración':>10s}{nombre_perdida + ' train':>16s}{metrica + ' train':>16s}"
+          f"{metrica + ' test':>16s}")
+    n_gb = len(gb.arboles_)
+    for k in sorted({1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, n_gb}):
+        if k <= n_gb:
+            print(f"{k:10d}{gb.perdidas_[k - 1]:16.4f}{curva_tr[k - 1]:16.3f}{curva_te[k - 1]:16.3f}")
+    mejor = int(np.argmax(curva_te)) + 1
+    print(f"\nMejor iteración en test: {mejor} ({curva_te[mejor - 1]:.3f}). "
+          f"(Elegirla mirando el test es hacer trampa: en la práctica se usa validación.)")
+    print(f"\n{'':22s}{'train':>8s}{'test':>8s}   ({metrica})")
+    for nombre, m in (("árbol sin límite", arbol), ("random forest (100)", bosque),
+                      ("gradient boosting", gb)):
+        print(f"{nombre:22s}{m.puntuar(Xtr, ytr):8.3f}{m.puntuar(Xte, yte):8.3f}")
+    if args.sklearn:
+        from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegressor
+        Sk = GradientBoostingRegressor if datos.es_regresion else GradientBoostingClassifier
+        sk = Sk(n_estimators=n_gb, learning_rate=gb.tasa,
+                max_depth=gb.profundidad_max, min_samples_leaf=args.min_hoja,
+                subsample=gb.submuestra, random_state=args.semilla).fit(Xtr, ytr)
+        print(f"{'scikit-learn':22s}{sk.score(Xtr, ytr):8.3f}{sk.score(Xte, yte):8.3f}")
+        pred = gb.predecir(Xte) if datos.es_regresion else gb.predecir_proba(Xte)[:, 1]
+        pred_sk = sk.predict(Xte) if datos.es_regresion else sk.predict_proba(Xte)[:, 1]
+        print(f"Diferencia máxima con scikit-learn en test: {np.abs(pred - pred_sk).max():.2e}"
+              f" (0 si eligen los mismos cortes; los empates pueden romperse distinto)")
+    if args.valores:
+        x = np.array([float(v) for v in args.valores.split(",")])
+        if len(x) != Xtr.shape[1]:
+            sys.exit(f"error: se esperaban {Xtr.shape[1]} valores, llegaron {len(x)}")
+        F = gb.puntuaciones_por_etapa(x)[:, 0]
+        print(f"\nPredicción del ejemplo, sumando árbol a árbol (F0 = {gb.inicial_:.3f}):")
+        for k in sorted({1, 5, 20, n_gb}):
+            if k <= n_gb:
+                texto = (f"{F[k - 1]:.3f}" if datos.es_regresion else
+                         f"F = {F[k - 1]:+.3f} → p({datos.clases[1]}) = {1 / (1 + np.exp(-F[k - 1])):.3f}")
+                print(f"  tras {k:4d} árboles: {texto}")
+    CARPETA_GRAFICAS.mkdir(exist_ok=True)
+    ruta = CARPETA_GRAFICAS / f"boosting_{args.datos}.png"
+    graficas.curva_iteraciones(
+        [("train", curva_tr), ("test", curva_te)], ruta,
+        f"{args.datos}: gradient boosting (tasa {gb.tasa}, profundidad {prof_txt})",
+        metrica, [("un árbol sin límite (test)", arbol.puntuar(Xte, yte)),
+                  ("random forest (test)", bosque.puntuar(Xte, yte))])
+    print(f"\nCurva → {ruta_relativa(ruta)}")
+    if datos.X.shape[1] == 2 and not datos.es_regresion:
+        ruta = CARPETA_GRAFICAS / f"frontera_{args.datos}_boosting.png"
+        graficas.frontera(gb, datos.X, datos.y, datos.clases, ruta,
+                          f"{args.datos}, gradient boosting: train {gb.puntuar(Xtr, ytr):.2f}"
+                          f" / test {gb.puntuar(Xte, yte):.2f}", resolucion=150)
+        print(f"Frontera → {ruta_relativa(ruta)}")
+    elif datos.es_regresion and datos.X.shape[1] == 1:
+        ruta = CARPETA_GRAFICAS / f"boosting_etapas_{args.datos}.png"
+        etapas = sorted({k for k in (1, 5, 20, n_gb) if k <= n_gb})
+        graficas.regresion_1d([(f"tras {k} árboles", _Etapa(gb, k)) for k in etapas],
+                              datos.X, datos.y, ruta,
+                              f"{args.datos}: cada árbol corrige un poco a los anteriores")
+        print(f"Etapas → {ruta_relativa(ruta)}")
+
+
+def cmd_adaboost(args):
+    datos = cargar(args.datos, args.semilla)
+    if datos.es_regresion:
+        raise ValueError("AdaBoost aquí es de clasificación; para regresión usa boosting")
+    Xtr, Xte, ytr, yte = dividir(datos.X, datos.y, args.test, args.semilla)
+    ada = AdaBoost(n_iteraciones=args.iter, tasa=args.tasa).entrenar(Xtr, ytr)
+    tocon = ArbolClasificacion(profundidad_max=1).entrenar(Xtr, ytr)
+    arbol3 = ArbolClasificacion(profundidad_max=3).entrenar(Xtr, ytr)
+    curva_tr, curva_te = ada.curva_iteraciones(Xtr, ytr), ada.curva_iteraciones(Xte, yte)
+    print(f"Conjunto: {args.datos} ({len(Xtr)} entrenamiento / {len(Xte)} test)")
+    print(f"AdaBoost (SAMME): {len(ada.tocones_)} tocones, tasa {ada.tasa}\n")
+    print("Primeros tocones (cada uno es UNA pregunta):")
+    for i, (t, a, e) in enumerate(zip(ada.tocones_[:6], ada.alfas_, ada.errores_), start=1):
+        print(f"  {i}. {t.texto(datos.nombres, datos.clases):55s} error pond. {e:.3f}  "
+              f"alfa {a:.3f}")
+    print(f"\n{'iteración':>10s}{'train':>8s}{'test':>8s}")
+    for k in sorted({1, 2, 5, 10, 20, 50, 100, 200, 500, len(ada.tocones_)}):
+        if k <= len(ada.tocones_):
+            print(f"{k:10d}{curva_tr[k - 1]:8.3f}{curva_te[k - 1]:8.3f}")
+    print(f"\n{'':22s}{'train':>8s}{'test':>8s}   (exactitud)")
+    for nombre, m in (("un tocón", tocon), ("árbol profundidad 3", arbol3), ("adaboost", ada)):
+        print(f"{nombre:22s}{m.puntuar(Xtr, ytr):8.3f}{m.puntuar(Xte, yte):8.3f}")
+    if args.sklearn:
+        from sklearn.ensemble import AdaBoostClassifier
+        from sklearn.tree import DecisionTreeClassifier
+        sk = AdaBoostClassifier(DecisionTreeClassifier(max_depth=1), n_estimators=args.iter,
+                                learning_rate=args.tasa, random_state=args.semilla).fit(Xtr, ytr)
+        print(f"{'scikit-learn':22s}{sk.score(Xtr, ytr):8.3f}{sk.score(Xte, yte):8.3f}")
+        print("(sus tocones usan Gini ponderado y aquí se minimiza el error ponderado: "
+              "eligen cortes algo distintos)")
+    dificiles = np.argsort(ada.pesos_)[::-1][:5]
+    reparto = np.sort(ada.pesos_)[::-1]
+    print(f"\nLos 5 ejemplos más difíciles acumulan el {reparto[:5].sum():.0%} del peso "
+          f"(empezaron con el {5 / len(ytr):.1%}). Índices: {', '.join(map(str, dificiles))}")
+    CARPETA_GRAFICAS.mkdir(exist_ok=True)
+    ruta = CARPETA_GRAFICAS / f"adaboost_{args.datos}.png"
+    graficas.curva_iteraciones(
+        [("train", curva_tr), ("test", curva_te)], ruta,
+        f"{args.datos}: AdaBoost con tocones (tasa {ada.tasa})", "exactitud",
+        [("un tocón (test)", tocon.puntuar(Xte, yte)),
+         ("árbol profundidad 3 (test)", arbol3.puntuar(Xte, yte))], escala_log=True)
+    print(f"Curva → {ruta_relativa(ruta)}")
+    if datos.X.shape[1] == 2:
+        ruta = CARPETA_GRAFICAS / f"pesos_adaboost_{args.datos}.png"
+        graficas.pesos_adaboost(ada, Xtr, ytr, datos.clases, ruta,
+                                f"{args.datos}: frontera de AdaBoost y peso final de cada punto")
+        print(f"Pesos → {ruta_relativa(ruta)}")
+
+
+def cmd_tasas(args):
+    datos = cargar(args.datos, args.semilla)
+    Xtr, Xte, ytr, yte = dividir(datos.X, datos.y, args.test, args.semilla)
+    metrica = nombre_metrica(datos)
+    try:
+        tasas = [float(t) for t in args.tasas.split(",")]
+    except ValueError:
+        raise ValueError("--tasas debe ser una lista de números separados por comas") from None
+    series = []
+    print(f"{args.datos}: gradient boosting con {args.iter} árboles de profundidad "
+          f"{args.profundidad or 'sin límite'} y distintas tasas de aprendizaje ({metrica} en test)\n")
+    print(f"{'tasa':>6s}{'iter. 10':>10s}{'iter. 100':>11s}{'final':>8s}{'mejor':>8s}{'en iter.':>10s}")
+    for tasa in tasas:
+        gb = crear_boosting(datos, args.iter, tasa, args.profundidad, args.min_hoja,
+                            semilla=args.semilla).entrenar(Xtr, ytr)
+        c = gb.curva_iteraciones(Xte, yte)
+        series.append((f"tasa {tasa}", c))
+        it100 = f"{c[99]:11.3f}" if len(c) >= 100 else f"{'-':>11s}"
+        print(f"{tasa:6.2f}{c[min(9, len(c) - 1)]:10.3f}{it100}{c[-1]:8.3f}"
+              f"{c.max():8.3f}{int(np.argmax(c)) + 1:10d}")
+    print("\nTasa alta: aprende rápido pero se pasa (sobreajusta antes). Tasa baja: necesita "
+          "más árboles,\npero suele llegar más lejos y es más estable.")
+    CARPETA_GRAFICAS.mkdir(exist_ok=True)
+    ruta = CARPETA_GRAFICAS / f"tasas_{args.datos}.png"
+    graficas.curva_iteraciones(series, ruta, f"{args.datos}: {metrica} test según la tasa",
+                               f"{metrica} test", escala_log=True)
     print(f"Gráfica guardada en {ruta_relativa(ruta)}")
 
 
@@ -583,6 +779,31 @@ def crear_parser():
     sp.add_argument("--repeticiones", type=int, default=5)
     sp.add_argument("--top", type=int, default=10)
     sp.set_defaults(func=cmd_permutacion)
+
+    sp = sub.add_parser("boosting", help="gradient boosting (regresión o clasificación binaria)")
+    comunes(sp, datos="cancer", prof=3)
+    sp.add_argument("--iter", type=int, default=200, help="número de árboles (iteraciones)")
+    sp.add_argument("--tasa", type=float, default=0.1, help="tasa de aprendizaje (0, 1]")
+    sp.add_argument("--submuestra", type=float, default=1.0,
+                    help="fracción de datos por árbol (<1 = boosting estocástico)")
+    sp.add_argument("--parada", type=float, default=0.0,
+                    help="fracción del entrenamiento para validar y parar antes (p. ej. 0.2)")
+    sp.add_argument("--paciencia", type=int, default=10,
+                    help="iteraciones sin mejorar en validación antes de parar")
+    sp.add_argument("--sklearn", action="store_true", help="compara con scikit-learn")
+    sp.add_argument("--valores", help="predice un ejemplo y muestra cómo se va sumando")
+    sp.set_defaults(func=cmd_boosting)
+    sp = sub.add_parser("adaboost", help="AdaBoost (SAMME) con tocones")
+    comunes(sp, datos="lunas", prof=1)
+    sp.add_argument("--iter", type=int, default=200, help="número máximo de tocones")
+    sp.add_argument("--tasa", type=float, default=1.0, help="tasa de aprendizaje (0, 2]")
+    sp.add_argument("--sklearn", action="store_true", help="compara con scikit-learn")
+    sp.set_defaults(func=cmd_adaboost)
+    sp = sub.add_parser("tasas", help="gradient boosting con varias tasas de aprendizaje")
+    comunes(sp, datos="cancer", prof=3)
+    sp.add_argument("--iter", type=int, default=300, help="número de árboles")
+    sp.add_argument("--tasas", default="1,0.3,0.1,0.03")
+    sp.set_defaults(func=cmd_tasas)
     return p
 
 
@@ -590,7 +811,7 @@ def main(argv=None):
     args = crear_parser().parse_args(argv)
     if getattr(args, "k", 5) < 2:
         sys.exit("error: --k debe ser al menos 2")
-    for opcion in ("arboles", "max", "semillas", "repeticiones"):
+    for opcion in ("arboles", "max", "semillas", "repeticiones", "iter"):
         if getattr(args, opcion, 1) < 1:
             sys.exit(f"error: --{opcion} debe ser al menos 1")
     try:

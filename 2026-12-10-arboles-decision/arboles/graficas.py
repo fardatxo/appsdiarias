@@ -173,3 +173,57 @@ def importancias_dobles(nombres, impureza, permutacion, desv, ruta, titulo="", m
     fig.tight_layout()
     fig.savefig(ruta)
     plt.close(fig)
+
+
+def curva_iteraciones(series, ruta, titulo="", etiqueta="exactitud", referencias=(),
+                      escala_log=False):
+    """Puntuación según la iteración de boosting.
+
+    series: lista de (etiqueta, array con una puntuación por iteración).
+    referencias: lista de (texto, valor) que se dibujan como líneas horizontales.
+    """
+    fig, ax = plt.subplots(figsize=(6.5, 4), dpi=90)
+    for i, (nombre, valores) in enumerate(series):
+        ax.plot(np.arange(1, len(valores) + 1), valores, color=COLORES[i % len(COLORES)],
+                linewidth=1.5, label=nombre)
+    estilos = ["--", ":", "-."]
+    for i, (texto, valor) in enumerate(referencias):
+        ax.axhline(valor, color="#718096", linestyle=estilos[i % 3], linewidth=1, label=texto)
+    if escala_log:
+        ax.set_xscale("log")
+    ax.set_xlabel("iteración (nº de árboles)")
+    ax.set_ylabel(etiqueta)
+    ax.set_title(titulo, fontsize=10)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(ruta)
+    plt.close(fig)
+
+
+def pesos_adaboost(modelo, X, y, clases, ruta, titulo=""):
+    """Frontera de AdaBoost con cada punto dibujado según su peso final.
+
+    Los puntos grandes son los que más ha fallado: AdaBoost se obsesiona con ellos.
+    """
+    margen = 0.5
+    x0, x1 = X[:, 0].min() - margen, X[:, 0].max() + margen
+    y0, y1 = X[:, 1].min() - margen, X[:, 1].max() + margen
+    xx, yy = np.meshgrid(np.linspace(x0, x1, 150), np.linspace(y0, y1, 150))
+    zz = np.searchsorted(modelo.clases_, modelo.predecir(np.c_[xx.ravel(), yy.ravel()]))
+    colores = COLORES[: len(clases)]
+    fig, ax = plt.subplots(figsize=(5.5, 4.5), dpi=90)
+    ax.contourf(xx, yy, zz.reshape(xx.shape), levels=np.arange(len(clases) + 1) - 0.5,
+                colors=colores, alpha=0.18)
+    tam = 4 + 600 * modelo.pesos_ / modelo.pesos_.max()
+    for c, nombre in enumerate(clases):
+        m = y == c
+        ax.scatter(X[m, 0], X[m, 1], s=tam[m], color=colores[c], label=nombre,
+                   edgecolor="white", linewidth=0.4, alpha=0.8)
+    ax.set_title(titulo, fontsize=10)
+    ax.legend(fontsize=8, loc="upper right", markerscale=0.4)
+    ax.set_xlabel("x1")
+    ax.set_ylabel("x2")
+    fig.tight_layout()
+    fig.savefig(ruta)
+    plt.close(fig)

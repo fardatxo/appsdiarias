@@ -56,8 +56,11 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   test y OOB según el número de árboles y comparación árbol solo vs bagging vs bosque con 10
   semillas; extra: **predicción vectorizada** (todos los ejemplos bajan un nivel a la vez);
   CLI `bosque` / `arboles` / `comparar` / `permutacion`; 38 tests nuevos (80 en total).
-- [ ] **Día 4 (dom 2026-12-13)** — Boosting, demo y cierre: **gradient boosting** para
-  regresión y clasificación binaria (árboles pequeños que corrigen los residuos, tasa de
-  aprendizaje), **AdaBoost** con tocones, curva de error según iteraciones; demo web con
-  `http.server` para entrenar sobre puntos que se dibujan con el ratón y ver la frontera de
-  cada modelo; pulido, tests finales y README completo.
+- [x] **Día 4 (dom 2026-12-13)** — Boosting, demo y cierre: **gradient boosting** para
+  regresión y clasificación binaria (árboles pequeños que corrigen los residuos, paso de
+  Newton en las hojas, tasa de aprendizaje; idéntico a scikit-learn en seno y círculos),
+  **AdaBoost** (SAMME, multiclase) con tocones que minimizan el error ponderado, curva de
+  error según iteraciones; extras: **parada temprana** con validación y paciencia,
+  **boosting estocástico** (`submuestra`), comando `tasas` y boosting en `comparar`; demo
+  web con `http.server` para entrenar sobre puntos que se dibujan con el ratón y ver la
+  frontera de cada modelo; 31 tests nuevos (111 en total) y README completo.

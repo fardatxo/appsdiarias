@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Árboles, bosques y boosting</title>
+<style>
+  :root {
+    --fondo: #f7f7f5; --panel: #ffffff; --texto: #1f2933; --suave: #6b7280; --borde: #e2e2df;
+    --a: #2b6cb0; --b: #dd6b20; --c: #2f855a; --acento: #2f855a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--fondo); color: var(--texto); }
+  header { padding: 16px 16px 4px; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  header p { margin: 0; color: var(--suave); font-size: .92rem; }
+  main { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 16px 24px; align-items: flex-start; }
+  .lienzo { background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; padding: 10px; }
+  canvas { display: block; width: min(500px, calc(100vw - 56px)); aspect-ratio: 1; cursor: crosshair;
+           border-radius: 6px; touch-action: none; }
+  .ayuda { font-size: .8rem; color: var(--suave); margin-top: 6px; }
+  aside { flex: 1 1 300px; min-width: 0; max-width: 480px; display: flex; flex-direction: column; gap: 14px; }
+  .caja { background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; padding: 12px 14px; }
+  .caja h2 { font-size: .95rem; margin: 0 0 8px; }
+  .fila { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  button, select { font: inherit; font-size: .88rem; padding: 6px 10px; border-radius: 6px;
+                   border: 1px solid var(--borde); background: #fff; cursor: pointer; }
+  button.activa { outline: 2px solid var(--texto); }
+  button.clase { color: #fff; border: none; min-width: 74px; }
+  label { font-size: .86rem; display: flex; align-items: center; gap: 8px; width: 100%; }
+  label span { width: 150px; }
+  input[type=range] { flex: 1; }
+  .valor { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+  .metricas { display: flex; gap: 18px; font-size: .9rem; }
+  .metricas b { font-size: 1.15rem; display: block; }
+  pre { margin: 8px 0 0; font-size: .74rem; max-height: 260px; overflow: auto; background: #f3f4f1;
+        padding: 8px; border-radius: 6px; white-space: pre; }
+  .error { color: #b42318; font-size: .86rem; min-height: 1.2em; }
+  .oculto { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🌳 Árboles, bosques y boosting</h1>
+  <p>Pon puntos con el ratón y mira cómo separa las clases cada modelo. El entrenamiento se hace en Python (código del proyecto, desde cero).</p>
+</header>
+<main>
+  <div class="lienzo">
+    <canvas id="lienzo" width="500" height="500"></canvas>
+    <div class="ayuda">Clic: añadir punto de la clase elegida · Clic derecho (o Mayús+clic): borrar el más cercano</div>
+  </div>
+  <aside>
+    <div class="caja">
+      <h2>Puntos</h2>
+      <div class="fila" id="clases">
+        <button class="clase activa" data-clase="0" style="background:var(--a)">Clase A</button>
+        <button class="clase" data-clase="1" style="background:var(--b)">Clase B</button>
+        <button class="clase" data-clase="2" style="background:var(--c)">Clase C</button>
+      </div>
+      <div class="fila">
+        <select id="ejemplo" aria-label="Ejemplo">
+          <option value="lunas">Lunas</option>
+          <option value="circulos">Círculos</option>
+          <option value="xor">XOR</option>
+          <option value="espiral">Espiral</option>
+        </select>
+        <button id="cargar">Cargar ejemplo</button>
+        <button id="borrar">Borrar todo</button>
+      </div>
+    </div>
+    <div class="caja">
+      <h2>Modelo</h2>
+      <div class="fila">
+        <select id="modelo" aria-label="Modelo">
+          <option value="arbol">Un árbol de decisión</option>
+          <option value="bosque">Random forest</option>
+          <option value="boosting">Gradient boosting (2 clases)</option>
+          <option value="adaboost">AdaBoost con tocones</option>
+        </select>
+      </div>
+      <label id="c-prof"><span>Profundidad máx. (0 = sin límite)</span>
+        <input type="range" id="profundidad" min="0" max="12" value="3"><span class="valor" id="v-profundidad"></span></label>
+      <label id="c-n" class="oculto"><span id="t-n">Nº de árboles</span>
+        <input type="range" id="n" min="1" max="300" value="50"><span class="valor" id="v-n"></span></label>
+      <label id="c-tasa" class="oculto"><span>Tasa de aprendizaje</span>
+        <input type="range" id="tasa" min="0.01" max="1" step="0.01" value="0.1"><span class="valor" id="v-tasa"></span></label>
+    </div>
+    <div class="caja">
+      <div class="metricas">
+        <div><b id="m-exactitud">–</b>exactitud (train)</div>
+        <div><b id="m-puntos">0</b>puntos</div>
+        <div><b id="m-ms">–</b>ms entrenando</div>
+      </div>
+      <div class="error" id="error"></div>
+      <pre id="descripcion">Carga un ejemplo o pon puntos de dos clases.</pre>
+    </div>
+  </aside>
+</main>
+<script>
+// ---- estado ----
+const COLORES = ["#2b6cb0", "#dd6b20", "#2f855a"];
+const lienzo = document.getElementById("lienzo");
+const ctx = lienzo.getContext("2d");
+const LADO = lienzo.width;
+let puntos = [];          // [x, y, clase] con x, y en [0, 1] (y hacia abajo)
+let claseActual = 0;
+let rejilla = null;       // última respuesta del servidor
+let pendiente = null;     // temporizador para no entrenar en cada clic
+
+const $ = (id) => document.getElementById(id);
+
+// ---- dibujo ----
+function hexARgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function dibujar() {
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, LADO, LADO);
+  if (rejilla) {
+    // fondo: color de la clase predicha, más intenso cuanto más seguro está el modelo.
+    // Se pinta la rejilla en un canvas pequeño (1 píxel por celda) y se amplía.
+    const res = rejilla.resolucion;
+    const img = new ImageData(res, res);
+    for (let f = 0; f < res; f++) {
+      for (let c = 0; c < res; c++) {
+        const [r, g, b] = hexARgb(COLORES[rejilla.clase[f][c]]);
+        const i = 4 * (f * res + c);
+        img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b;
+        img.data[i + 3] = Math.round(255 * (0.08 + 0.32 * rejilla.confianza[f][c]));
+      }
+    }
+    const peque = document.createElement("canvas");
+    peque.width = peque.height = res;
+    peque.getContext("2d").putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(peque, 0, 0, LADO, LADO);
+  }
+  for (const [x, y, k] of puntos) {
+    ctx.beginPath();
+    ctx.arc(x * LADO, y * LADO, 5, 0, 2 * Math.PI);
+    ctx.fillStyle = COLORES[k];
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+  }
+  $("m-puntos").textContent = puntos.length;
+}
+
+// ---- servidor ----
+function parametros() {
+  return {
+    puntos,
+    modelo: $("modelo").value,
+    profundidad: Number($("profundidad").value),
+    n: Number($("n").value),
+    tasa: Number($("tasa").value),
+    resolucion: 70,
+  };
+}
+
+async function entrenar() {
+  const clases = new Set(puntos.map((p) => p[2]));
+  if (clases.size < 2) {
+    rejilla = null;
+    $("error").textContent = "";
+    $("m-exactitud").textContent = "–";
+    $("descripcion").textContent = "Pon puntos de al menos dos clases.";
+    dibujar();
+    return;
+  }
+  try {
+    const r = await fetch("/api/entrenar", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(parametros()),
+    });
+    const datos = await r.json();
+    if (!r.ok) throw new Error(datos.error || "error del servidor");
+    rejilla = datos;
+    $("error").textContent = "";
+    $("m-exactitud").textContent = datos.exactitud.toFixed(3);
+    $("m-ms").textContent = Math.round(datos.ms);
+    $("descripcion").textContent = datos.descripcion;
+  } catch (e) {
+    rejilla = null;                  // no dejar a la vista la frontera de otro modelo
+    $("error").textContent = e.message;
+    $("m-exactitud").textContent = "–";
+    $("descripcion").textContent = "";
+  }
+  dibujar();
+}
+
+function programarEntrenamiento() {
+  clearTimeout(pendiente);
+  pendiente = setTimeout(entrenar, 150);
+}
+
+// ---- interacción ----
+function posicion(ev) {
+  const caja = lienzo.getBoundingClientRect();
+  const x = (ev.clientX - caja.left) / caja.width;
+  const y = (ev.clientY - caja.top) / caja.height;
+  return [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
+}
+
+function borrarCercano(x, y) {
+  let mejor = -1, dist = 0.05 * 0.05;
+  puntos.forEach(([px, py], i) => {
+    const d = (px - x) ** 2 + (py - y) ** 2;
+    if (d < dist) { dist = d; mejor = i; }
+  });
+  if (mejor >= 0) puntos.splice(mejor, 1);
+}
+
+lienzo.addEventListener("pointerdown", (ev) => {
+  ev.preventDefault();
+  const [x, y] = posicion(ev);
+  if (ev.button === 2 || ev.shiftKey) borrarCercano(x, y);
+  else if (puntos.length < 600) puntos.push([+x.toFixed(4), +y.toFixed(4), claseActual]);
+  dibujar();
+  programarEntrenamiento();
+});
+lienzo.addEventListener("contextmenu", (ev) => ev.preventDefault());
+
+document.querySelectorAll("button.clase").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("button.clase").forEach((o) => o.classList.remove("activa"));
+  b.classList.add("activa");
+  claseActual = Number(b.dataset.clase);
+}));
+
+$("borrar").addEventListener("click", () => { puntos = []; entrenar(); });
+$("cargar").addEventListener("click", async () => {
+  const r = await fetch("/api/ejemplo?nombre=" + $("ejemplo").value);
+  const datos = await r.json();
+  if (!r.ok) { $("error").textContent = datos.error; return; }
+  puntos = datos.puntos;
+  entrenar();
+});
+
+// controles que dependen del modelo
+const DEFECTOS = {
+  arbol:    { prof: 3, n: null, tasa: null },
+  bosque:   { prof: 0, n: 50, tasa: null, texto: "Nº de árboles" },
+  boosting: { prof: 3, n: 100, tasa: 0.1, texto: "Nº de árboles (iteraciones)" },
+  adaboost: { prof: null, n: 100, tasa: 1, texto: "Nº de tocones" },
+};
+function ajustarControles() {
+  const d = DEFECTOS[$("modelo").value];
+  $("c-prof").classList.toggle("oculto", d.prof === null);
+  $("c-n").classList.toggle("oculto", d.n === null);
+  $("c-tasa").classList.toggle("oculto", d.tasa === null);
+  if (d.prof !== null) $("profundidad").value = d.prof;
+  if (d.n !== null) { $("n").value = d.n; $("t-n").textContent = d.texto; }
+  if (d.tasa !== null) $("tasa").value = d.tasa;
+  mostrarValores();
+}
+function mostrarValores() {
+  $("v-profundidad").textContent = $("profundidad").value === "0" ? "∞" : $("profundidad").value;
+  $("v-n").textContent = $("n").value;
+  $("v-tasa").textContent = Number($("tasa").value).toFixed(2);
+}
+$("modelo").addEventListener("change", () => { ajustarControles(); entrenar(); });
+for (const id of ["profundidad", "n", "tasa"]) {
+  $(id).addEventListener("input", mostrarValores);
+  $(id).addEventListener("change", entrenar);
+}
+
+ajustarControles();
+dibujar();
+$("cargar").click();
+</script>
+</body>
+</html>
