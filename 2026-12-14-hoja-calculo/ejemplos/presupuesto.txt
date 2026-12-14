@@ -1,0 +1,32 @@
+# Presupuesto de un viaje: ejecútalo con ./hoja.sh ejemplos/presupuesto.txt
+A1 Concepto
+B1 Precio
+C1 Unidades
+D1 Total
+A2 Vuelo
+B2 89.99
+C2 2
+D2 =B2*C2
+A3 Hotel (noche)
+B3 64.5
+C3 3
+D3 =B3*C3
+A4 Comidas
+B4 25
+C4 6
+D4 =B4*C4
+A5 Museos
+B5 12
+C5 4
+D5 =B5*C5
+A7 Total
+D7 =SUMA(D2:D5)
+A8 Por persona
+D8 =REDONDEAR(D7/2; 2)
+A9 Gasto máximo
+D9 =MAX(D2:D5)
+A10 ¿Caro?
+D10 =SI(D7 > 600; "sí"; "no")
+ver
+formulas
+celda D7
