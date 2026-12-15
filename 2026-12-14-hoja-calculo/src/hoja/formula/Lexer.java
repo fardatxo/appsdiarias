@@ -11,7 +11,7 @@ import java.util.List;
  */
 public final class Lexer {
 
-    public enum Tipo { NUMERO, TEXTO, REF, IDENT, OP, PAR_ABRE, PAR_CIERRA, SEPARADOR, DOS_PUNTOS, FIN }
+    public enum Tipo { NUMERO, TEXTO, REF, IDENT, ERROR, OP, PAR_ABRE, PAR_CIERRA, SEPARADOR, DOS_PUNTOS, FIN }
 
     /** Un token: su tipo, el texto original y dónde empieza (para dar buenos mensajes de error). */
     public record Token(Tipo tipo, String texto, int posicion) {
@@ -58,8 +58,16 @@ public final class Lexer {
         if (c == '"') {
             return texto(inicio);
         }
-        if (Character.isLetter(c) || c == '_') {
+        if (Character.isLetter(c) || c == '_' || c == '$') {
             return palabra(inicio);
+        }
+        if (c == '#') {
+            for (String codigo : Valor.CODIGOS) {
+                if (fuente.startsWith(codigo, pos)) {
+                    pos += codigo.length();
+                    return new Token(Tipo.ERROR, codigo, inicio);
+                }
+            }
         }
         pos++;
         return switch (c) {
@@ -126,10 +134,10 @@ public final class Lexer {
         throw new ErrorSintaxis("Falta cerrar las comillas", inicio);
     }
 
-    /** Una palabra es una referencia (B2) o un nombre de función/constante (SUMA, VERDADERO). */
+    /** Una palabra es una referencia (B2, $B$2) o un nombre de función/constante (SUMA, VERDADERO). */
     private Token palabra(int inicio) {
         while (pos < fuente.length()
-                && (Character.isLetterOrDigit(fuente.charAt(pos)) || fuente.charAt(pos) == '_' || fuente.charAt(pos) == '.')) {
+                && (Character.isLetterOrDigit(fuente.charAt(pos)) || "_.$".indexOf(fuente.charAt(pos)) >= 0)) {
             pos++;
         }
         String p = fuente.substring(inicio, pos);

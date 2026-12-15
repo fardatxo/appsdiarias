@@ -2,6 +2,7 @@ package hoja.formula;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 
 /**
  * Resultado de evaluar una celda o una fórmula.
@@ -31,6 +32,14 @@ public sealed interface Valor {
     String NOMBRE = "#NOMBRE?";
     String CICLO = "#CICLO!";
     String NUM = "#NUM!";
+
+    /** Todos los códigos, para reconocerlos dentro de una fórmula. */
+    List<String> CODIGOS = List.of(DIV0, VALOR, REF, NOMBRE, CICLO, NUM);
+
+    /** ¿Es el texto un número? No usamos parseDouble a secas porque acepta "NaN", "Infinity" o "1d". */
+    static boolean pareceNumero(String s) {
+        return s.matches("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?");
+    }
 
     static Valor numero(double d) { return new Numero(d); }
     static Valor texto(String s) { return new Texto(s); }

@@ -6,9 +6,11 @@ import hoja.formula.Expr;
 import hoja.formula.Parser;
 import hoja.formula.Valor;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -18,9 +20,8 @@ import java.util.TreeMap;
 /**
  * Una hoja de cálculo: un mapa disperso de celdas (solo se guardan las que tienen algo).
  *
- * Día 1: cada cambio recalcula toda la hoja. Los valores se calculan "bajo demanda" y se
- * guardan en una caché; si al calcular una celda volvemos a pedir esa misma celda,
- * hay una referencia circular y el resultado es #CICLO!.
+ * Al cambiar una celda solo se recalculan ella y las que dependen de ella, en orden: primero
+ * las que otros necesitan (ver {@link Grafo}). Las celdas que se usan en círculo valen #CICLO!.
  */
 public class Hoja {
 
@@ -33,9 +34,9 @@ public class Hoja {
 
     private final SortedMap<Referencia, Celda> celdas = new TreeMap<>();
 
-    // Estado del recálculo
-    private final Map<Referencia, Valor> cache = new HashMap<>();
-    private final Set<Referencia> enCurso = new HashSet<>();
+    private final Grafo grafo = new Grafo();
+    private final Map<Referencia, Valor> valores = new HashMap<>();
+    private List<Referencia> ultimoRecalculo = List.of();
 
     /**
      * Escribe en una celda. Reglas:
@@ -49,13 +50,42 @@ public class Hoja {
      * </ul>
      */
     public void establecer(Referencia ref, String entrada) {
-        String e = entrada == null ? "" : entrada.strip();
-        if (e.isEmpty()) {
-            celdas.remove(ref);
-        } else {
-            celdas.put(ref, interpretar(e));
-        }
-        recalcular();
+        establecerVarias(Collections.singletonMap(ref, entrada));
+    }
+
+    /**
+     * Escribe varias celdas con un único recálculo. Es "todo o nada": si alguna fórmula está
+     * mal escrita, no cambia ninguna.
+     */
+    public void establecerVarias(Map<Referencia, String> entradas) {
+        Map<Referencia, Celda> nuevas = new TreeMap<>(); // null = borrar
+        entradas.forEach((ref, entrada) -> {
+            String e = entrada == null ? "" : entrada.strip();
+            nuevas.put(ref, e.isEmpty() ? null : interpretar(e));
+        });
+        nuevas.forEach((ref, celda) -> {
+            if (celda == null) {
+                celdas.remove(ref);
+            } else {
+                celdas.put(ref, celda);
+            }
+            grafo.actualizar(ref, celda == null ? null : celda.formula());
+        });
+        recalcular(nuevas.keySet());
+    }
+
+    /** Vacía la hoja y la llena con estas celdas (para abrir un fichero). */
+    public void reemplazarTodo(Map<Referencia, String> entradas) {
+        Map<Referencia, String> cambios = new HashMap<>();
+        celdas.keySet().forEach(r -> cambios.put(r, ""));
+        cambios.putAll(entradas);
+        establecerVarias(cambios);
+    }
+
+    /** Lanza {@link ErrorSintaxis} si la entrada es una fórmula mal escrita. */
+    public static void validar(String entrada) {
+        String e = entrada.strip();
+        if (!e.isEmpty()) interpretar(e);
     }
 
     public void establecer(String ref, String entrada) {
@@ -64,6 +94,16 @@ public class Hoja {
 
     public void borrar(Referencia ref) {
         establecer(ref, "");
+    }
+
+    /** Vacía todas las celdas de un área. Devuelve cuántas tenían algo. */
+    public int borrar(Area area) {
+        Map<Referencia, String> cambios = new HashMap<>();
+        for (Referencia r : celdas.keySet()) {
+            if (area.contiene(r)) cambios.put(r, "");
+        }
+        establecerVarias(cambios);
+        return cambios.size();
     }
 
     /** Convierte lo que se escribe en una celda en su contenido. */
@@ -77,22 +117,15 @@ public class Hoja {
         if (e.equalsIgnoreCase("VERDADERO") || e.equalsIgnoreCase("FALSO")) {
             return new Celda(e.toUpperCase(), null, Valor.logico(e.equalsIgnoreCase("VERDADERO")));
         }
-        if (pareceNumero(e)) {
+        if (Valor.pareceNumero(e)) {
             return new Celda(e, null, Valor.numero(Double.parseDouble(e)));
         }
         return new Celda(e, null, Valor.texto(e));
     }
 
-    private static boolean pareceNumero(String s) {
-        // Evitamos Double.parseDouble directamente porque acepta cosas como "NaN", "Infinity" o "1d"
-        return s.matches("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?");
-    }
-
     /** Valor calculado de una celda (VACIO si no tiene nada). */
     public Valor valor(Referencia ref) {
-        Valor v = cache.get(ref);
-        if (v != null) return v;
-        return calcular(ref);
+        return valores.getOrDefault(ref, Valor.Vacio.VACIO);
     }
 
     public Valor valor(String ref) {
@@ -138,47 +171,44 @@ public class Hoja {
 
     /** Celdas cuya fórmula usa directamente a esta celda. */
     public Set<Referencia> dependientes(Referencia ref) {
-        Set<Referencia> res = new java.util.TreeSet<>();
-        for (Map.Entry<Referencia, Celda> e : celdas.entrySet()) {
-            if (e.getValue().esFormula() && e.getValue().formula().referencias().contains(ref)) {
-                res.add(e.getKey());
-            }
-        }
-        return res;
+        return grafo.dependientes(ref);
+    }
+
+    /** Un camino como [A1, B1, A1] por cada referencia circular de la hoja. */
+    public List<List<Referencia>> ciclos() {
+        return grafo.ciclos();
+    }
+
+    /** El ciclo en el que está una celda, o lista vacía si no está en ninguno. */
+    public List<Referencia> cicloDe(Referencia ref) {
+        return grafo.caminoCircular(ref);
+    }
+
+    /** Celdas calculadas en el último cambio, en el orden en que se calcularon. */
+    public List<Referencia> ultimoRecalculo() {
+        return ultimoRecalculo;
     }
 
     // ---------- recálculo ----------
 
-    /** Vacía la caché y vuelve a calcular todas las celdas. */
-    public void recalcular() {
-        cache.clear();
-        enCurso.clear();
-        for (Referencia r : celdas.keySet()) {
-            valor(r);
+    /** Recalcula las celdas cambiadas y todo lo que depende de ellas. */
+    private void recalcular(Collection<Referencia> cambiadas) {
+        Evaluador evaluador = new Evaluador(this::valor);
+        List<Referencia> orden = new ArrayList<>();
+        for (Grafo.Grupo grupo : grafo.ordenDeRecalculo(cambiadas)) {
+            for (Referencia ref : grupo.celdas()) {
+                Celda c = celdas.get(ref);
+                if (c == null) {
+                    valores.remove(ref);
+                } else if (grupo.ciclo()) {
+                    valores.put(ref, new Valor.Error(Valor.CICLO));
+                } else {
+                    // Por el orden del grafo, lo que usa esta fórmula ya está calculado
+                    valores.put(ref, c.esFormula() ? evaluador.evaluar(c.formula()) : c.literal());
+                }
+                orden.add(ref);
+            }
         }
-    }
-
-    private Valor calcular(Referencia ref) {
-        Celda c = celdas.get(ref);
-        if (c == null) return Valor.Vacio.VACIO;
-        if (!c.esFormula()) {
-            cache.put(ref, c.literal());
-            return c.literal();
-        }
-        if (!enCurso.add(ref)) {
-            // Ya estábamos calculando esta celda más arriba en la pila: referencia circular
-            return new Valor.Error(Valor.CICLO);
-        }
-        Valor v;
-        try {
-            v = new Evaluador(this::valor).evaluar(c.formula());
-        } finally {
-            enCurso.remove(ref);
-        }
-        // Si la celda forma parte de un ciclo, todas las del ciclo deben mostrar #CICLO!
-        // (no solo la primera que lo detecta), así que una celda que recibió #CICLO!
-        // a través de una referencia también se queda con ese error.
-        cache.put(ref, v);
-        return v;
+        ultimoRecalculo = List.copyOf(orden);
     }
 }

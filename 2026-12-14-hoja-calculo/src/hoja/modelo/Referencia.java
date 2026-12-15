@@ -13,7 +13,8 @@ public record Referencia(int columna, int fila) implements Comparable<Referencia
     public static final int MAX_COLUMNAS = 26 + 26 * 26;
     public static final int MAX_FILAS = 9999;
 
-    private static final Pattern FORMATO = Pattern.compile("([A-Za-z]{1,2})([0-9]{1,4})");
+    /** Los $ de $A$1 se aceptan pero no cambian la celda: solo importan al copiar (ver Desplazador). */
+    private static final Pattern FORMATO = Pattern.compile("\\$?([A-Za-z]{1,2})\\$?([0-9]{1,4})");
 
     public Referencia {
         if (columna < 0 || columna >= MAX_COLUMNAS || fila < 0 || fila >= MAX_FILAS) {

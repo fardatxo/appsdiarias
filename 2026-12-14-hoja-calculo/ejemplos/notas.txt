@@ -1,0 +1,20 @@
+# Notas de clase: importa un CSV, rellena fórmulas y resume. Ejecútalo desde la carpeta del proyecto:
+#   ./hoja.sh ejemplos/notas.txt
+importar ejemplos/notas.csv A3
+A1 Peso teoría
+B1 0.4
+D3 Final
+E3 Resultado
+# $B$1 no se mueve al rellenar; B4 y C4 sí
+D4 =REDONDEAR(B4*$B$1 + C4*(1-$B$1); 2)
+E4 =SI(Y(B4>=4; D4>=5); "aprobado"; "suspenso")
+rellenar D4:E8
+A10 Aprobados
+D10 =CONTAR.SI(E4:E8; "aprobado")
+A11 Media de la clase
+D11 =REDONDEAR(PROMEDIO(D4:D8); 2)
+ver
+# Cambiamos el peso y miramos qué se ha recalculado
+B1 0.8
+recalculo
+ver

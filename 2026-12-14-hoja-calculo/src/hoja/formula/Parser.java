@@ -2,6 +2,7 @@ package hoja.formula;
 
 import hoja.formula.Lexer.Tipo;
 import hoja.formula.Lexer.Token;
+import hoja.modelo.Area;
 import hoja.modelo.Referencia;
 
 import java.util.ArrayList;
@@ -19,7 +20,7 @@ import java.util.Set;
  *   producto    := potencia (("*" | "/") potencia)*
  *   potencia    := unario ("^" unario)*
  *   unario      := ("-" | "+") unario | primario
- *   primario    := NUMERO | TEXTO | REF [":" REF] | IDENT "(" argumentos ")" | VERDADERO | FALSO | "(" comparacion ")"
+ *   primario    := NUMERO | TEXTO | REF [":" REF] | IDENT "(" argumentos ")" | VERDADERO | FALSO | ERROR | "(" comparacion ")"
  * </pre>
  *
  * Como en Excel, el signo menos va antes que la potencia: -2^2 = 4.
@@ -140,13 +141,17 @@ public final class Parser {
                 avanzar();
                 return new Expr.Texto(t.texto());
             }
+            case ERROR -> {
+                avanzar();
+                return new Expr.Error(t.texto());
+            }
             case REF -> {
                 avanzar();
                 Referencia desde = referencia(t);
                 if (actual().tipo() == Tipo.DOS_PUNTOS) {
                     avanzar();
                     Referencia hasta = referencia(esperar(Tipo.REF, "una celda después de ':'"));
-                    return new Expr.Rango(desde, hasta);
+                    return new Expr.Rango(new Area(desde, hasta));
                 }
                 return new Expr.Ref(desde);
             }

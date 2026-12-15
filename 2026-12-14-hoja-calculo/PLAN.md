@@ -13,7 +13,7 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
 
 ## Tecnologías
 
-- Java 17 o superior (probado con Java 21): records, interfaces selladas, `switch` con patrones
+- Java 21 o superior: records, interfaces selladas, `switch` con patrones
 - Scripts bash con `javac`/`java` (sin Maven ni Gradle)
 - Tests con un mini runner propio (sin JUnit)
 
@@ -26,11 +26,13 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   MIN, MAX, CONTAR, CONTARA, SI, ABS, RAIZ y REDONDEAR, rangos, hoja con recálculo completo y
   detección de ciclos, tabla de texto (valores y fórmulas), consola interactiva y modo script,
   ejemplo de presupuesto y 40 tests.
-- [ ] **Día 2 (mar 2026-12-15)** — Grafo de dependencias de verdad: recálculo incremental en
-  orden topológico (solo lo que cambia) e informe de ciclos con las celdas implicadas; copiar
-  y rellenar celdas ajustando referencias relativas y absolutas (`$A$1`); más funciones (Y, O,
-  NO, CONTAR.SI, SUMAR.SI, CONCATENAR, LARGO, MAYUSC, ENTERO, RESIDUO, POTENCIA); guardar y
-  cargar la hoja (`.hoja` propio) e importar/exportar CSV; tests nuevos.
+- [x] **Día 2 (mar 2026-12-15)** — Grafo de dependencias de verdad: recálculo incremental en
+  orden topológico (algoritmo de Tarjan iterativo, rangos sin expandir) y aviso de ciclos con el
+  camino (`A1 → B1 → A1`); `copiar` y `rellenar` ajustando referencias relativas, absolutas y
+  mixtas (`$A$1`), con `#REF!` si se salen; funciones Y, O, NO, SI.ERROR, CONTAR.SI, SUMAR.SI,
+  CONCATENAR, LARGO, MAYUSC, MINUSC, ENTERO, RESIDUO y POTENCIA; `guardar`/`abrir` (`.hoja`
+  propio) e `importar`/`exportar` CSV (también con `;` y coma decimal); borrar rangos; ejemplo de
+  notas y 33 tests nuevos (73 en total).
 - [ ] **Día 3 (mié 2026-12-16)** — Pulido y cierre: deshacer/rehacer, insertar y borrar filas
   ajustando fórmulas, ordenar un rango, formato de números (decimales, %), mensajes de error
   más claros con la posición marcada, más tests y README final.

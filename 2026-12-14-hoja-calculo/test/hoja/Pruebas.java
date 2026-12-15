@@ -40,6 +40,8 @@ public class Pruebas {
         pruebasFunciones();
         pruebasHoja();
         pruebasConsola();
+        PruebasGrafo.todas();
+        PruebasDatos.todas();
 
         System.out.println();
         System.out.println(pasadas + " pruebas pasadas, " + falladas + " falladas");
@@ -337,11 +339,11 @@ public class Pruebas {
 
     // ---------------------------------------------------------------- mini runner
 
-    private static void seccion(String nombre) {
+    static void seccion(String nombre) {
         System.out.println("\n== " + nombre);
     }
 
-    private static void prueba(String nombre, Prueba p) {
+    static void prueba(String nombre, Prueba p) {
         try {
             p.ejecutar();
             pasadas++;
@@ -352,17 +354,17 @@ public class Pruebas {
         }
     }
 
-    private static void igual(Object esperado, Object real) {
+    static void igual(Object esperado, Object real) {
         if (!Objects.equals(esperado, real)) {
             throw new AssertionError("se esperaba <" + esperado + "> pero fue <" + real + ">");
         }
     }
 
-    private static void cierto(boolean condicion, String mensaje) {
+    static void cierto(boolean condicion, String mensaje) {
         if (!condicion) throw new AssertionError(mensaje);
     }
 
-    private static void lanza(Class<? extends Throwable> tipo, Prueba p) {
+    static void lanza(Class<? extends Throwable> tipo, Prueba p) {
         try {
             p.ejecutar();
         } catch (Throwable t) {

@@ -46,6 +46,7 @@ public final class Evaluador {
             case Expr.Ref r -> propagar(contexto.valorDe(r.ref()));
             // Un rango suelto (=A1:A3) no es un valor: solo vale dentro de una función
             case Expr.Rango r -> throw new ErrorFormula(Valor.VALOR);
+            case Expr.Error err -> throw new ErrorFormula(err.codigo());
             case Expr.Unaria u -> unaria(u);
             case Expr.Binaria b -> binaria(b);
             case Expr.Llamada l -> Funciones.llamar(l.nombre(), l.argumentos(), this);
@@ -62,7 +63,7 @@ public final class Evaluador {
         List<Argumento> res = new ArrayList<>();
         for (Expr a : args) {
             if (a instanceof Expr.Rango r) {
-                for (Referencia ref : r.celdas()) {
+                for (Referencia ref : r.area().celdas()) {
                     res.add(new Argumento(propagar(contexto.valorDe(ref)), true));
                 }
             } else if (a instanceof Expr.Ref r) {
@@ -72,6 +73,11 @@ public final class Evaluador {
             }
         }
         return res;
+    }
+
+    /** Valor de una celda tal cual, sin propagar los errores (CONTAR.SI los salta). */
+    Valor valorCrudo(Referencia ref) {
+        return contexto.valorDe(ref);
     }
 
     /** Un valor de argumento y si procede de una celda (true) o se escribió directamente (false). */
@@ -108,17 +114,19 @@ public final class Evaluador {
                 if (y == 0) throw new ErrorFormula(Valor.DIV0);
                 yield Valor.numero(x / y);
             }
-            case "^" -> {
-                if (x == 0 && y < 0) throw new ErrorFormula(Valor.DIV0);
-                double r = Math.pow(x, y);
-                if (Double.isNaN(r)) throw new ErrorFormula(Valor.NUM);
-                yield Valor.numero(r);
-            }
+            case "^" -> Valor.numero(potencia(x, y));
             default -> throw new IllegalStateException("Operador desconocido " + b.op());
         };
     }
 
-    private static boolean comparar(String op, int c) {
+    static double potencia(double x, double y) {
+        if (x == 0 && y < 0) throw new ErrorFormula(Valor.DIV0);
+        double r = Math.pow(x, y);
+        if (Double.isNaN(r)) throw new ErrorFormula(Valor.NUM);
+        return r;
+    }
+
+    static boolean comparar(String op, int c) {
         return switch (op) {
             case "=" -> c == 0;
             case "<>" -> c != 0;

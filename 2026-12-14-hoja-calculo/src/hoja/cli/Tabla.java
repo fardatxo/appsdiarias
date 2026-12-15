@@ -89,6 +89,7 @@ public final class Tabla {
     }
 
     private static String recortar(String t) {
+        t = t.replaceAll("\\R", "↵").replace('\t', ' '); // un salto de línea descuadraría la tabla
         return t.length() <= ANCHO_MAX ? t : t.substring(0, ANCHO_MAX - 1) + "…";
     }
 
