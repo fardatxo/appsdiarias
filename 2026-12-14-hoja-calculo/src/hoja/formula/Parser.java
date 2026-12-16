@@ -38,6 +38,14 @@ public final class Parser {
 
     /** Convierte el texto de una fórmula (sin el '=' inicial) en un árbol. */
     public static Expr parsear(String formula) {
+        try {
+            return parsearTodo(formula);
+        } catch (ErrorSintaxis e) {
+            throw e.en(formula); // para poder señalar el fallo en el texto original
+        }
+    }
+
+    private static Expr parsearTodo(String formula) {
         Parser p = new Parser(Lexer.tokenizar(formula));
         if (p.actual().tipo() == Tipo.FIN) {
             throw new ErrorSintaxis("La fórmula está vacía", 0);

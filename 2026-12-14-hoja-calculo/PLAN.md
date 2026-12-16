@@ -33,6 +33,9 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   CONCATENAR, LARGO, MAYUSC, MINUSC, ENTERO, RESIDUO y POTENCIA; `guardar`/`abrir` (`.hoja`
   propio) e `importar`/`exportar` CSV (también con `;` y coma decimal); borrar rangos; ejemplo de
   notas y 33 tests nuevos (73 en total).
-- [ ] **Día 3 (mié 2026-12-16)** — Pulido y cierre: deshacer/rehacer, insertar y borrar filas
-  ajustando fórmulas, ordenar un rango, formato de números (decimales, %), mensajes de error
-  más claros con la posición marcada, más tests y README final.
+- [x] **Día 3 (mié 2026-12-16)** — Pulido y cierre: deshacer/rehacer (100 pasos, guardando solo las
+  celdas cambiadas), insertar y eliminar filas y también columnas ajustando todas las fórmulas,
+  ordenar un rango por varias columnas con orden alfabético español, formato de números
+  (decimales, %, €, miles) que se guarda en el `.hoja`, errores de sintaxis con una flecha en la
+  posición y sugerencia de función parecida, ejemplo de inventario, 26 tests nuevos (99 en total) y
+  README final.

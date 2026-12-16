@@ -1,0 +1,47 @@
+# Inventario de una tienda: formatos, ordenar, insertar filas y deshacer.
+#   ./hoja.sh ejemplos/inventario.txt
+A1 Producto
+B1 Unidades
+C1 Precio
+D1 Valor
+E1 % del total
+A2 Teclado
+B2 40
+C2 25.5
+A3 Ratón
+B3 120
+C3 9.95
+A4 Monitor
+B4 15
+C4 139
+A5 Altavoz
+B5 30
+C5 45
+A6 Total
+D2 =B2*C2
+rellenar D2:D5
+D6 =SUMA(D2:D5)
+E2 =D2/$D$6
+rellenar E2:E5
+formato C2:D6 2€ miles
+formato E2:E5 1%
+ver
+# De más a menos valor: cada fórmula sigue a su fila
+ordenar A2:E5 D desc
+ver
+# Un producto nuevo en medio: el rango del total crece solo
+insertar fila 4
+A4 Webcam
+B4 20
+C4 32
+formato C4 2€
+rellenar D3:E4
+celda D7
+ver
+# ¿Y si no lo queríamos? Se deshace paso a paso
+deshacer
+rehacer
+# Los errores señalan dónde está el fallo
+F1 =SUMA(D2:D6;)
+F1 =SUMMA(D2:D6)
+deshacer

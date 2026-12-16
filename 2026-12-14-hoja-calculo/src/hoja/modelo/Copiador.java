@@ -31,6 +31,7 @@ public final class Copiador {
         }
         // Primero se calculan todas las entradas y luego se escriben: así origen y destino pueden solaparse
         Map<Referencia, String> cambios = new HashMap<>();
+        Map<Referencia, Formato> formatos = new HashMap<>();
         for (Referencia d : destino.celdas()) {
             int dc = (d.columna() - destino.desde().columna()) % origen.columnas();
             int df = (d.fila() - destino.desde().fila()) % origen.filas();
@@ -41,8 +42,9 @@ public final class Copiador {
                         d.columna() - o.columna(), d.fila() - o.fila());
             }
             cambios.put(d, entrada);
+            formatos.put(d, hoja.formato(o));
         }
-        hoja.establecerVarias(cambios);
+        hoja.cambiar(cambios, formatos);
         return destino;
     }
 

@@ -7,6 +7,7 @@ import hoja.modelo.Referencia;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -19,6 +20,11 @@ public final class Funciones {
     @FunctionalInterface
     interface Funcion {
         Valor aplicar(List<Expr> args, Evaluador ev);
+    }
+
+    /** Nombres de todas las funciones, en orden alfabético. */
+    static Set<String> nombres() {
+        return CATALOGO.keySet();
     }
 
     /** Descripción corta de cada función para el comando "funciones" de la consola. */

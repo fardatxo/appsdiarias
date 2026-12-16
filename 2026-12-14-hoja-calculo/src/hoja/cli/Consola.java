@@ -2,15 +2,20 @@ package hoja.cli;
 
 import hoja.datos.Csv;
 import hoja.datos.FicheroHoja;
+import hoja.formula.Desplazador.Eje;
 import hoja.formula.ErrorSintaxis;
 import hoja.formula.Evaluador;
 import hoja.formula.Expr;
 import hoja.formula.Funciones;
 import hoja.formula.Parser;
+import hoja.formula.Sugerencias;
 import hoja.formula.Valor;
 import hoja.modelo.Area;
 import hoja.modelo.Copiador;
+import hoja.modelo.Estructura;
+import hoja.modelo.Formato;
 import hoja.modelo.Hoja;
+import hoja.modelo.Ordenador;
 import hoja.modelo.Referencia;
 
 import java.io.BufferedReader;
@@ -21,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -80,6 +86,12 @@ public class Consola {
                     salida.println("Copiado en " + Copiador.copiar(hoja, Area.parsear(a[0]), Area.parsear(a[1])));
                 }
                 case "rellenar" -> salida.println("Rellenado " + Copiador.rellenar(hoja, Area.parsear(resto)));
+                case "deshacer" -> historial("Deshecho", hoja.deshacer());
+                case "rehacer" -> historial("Rehecho", hoja.rehacer());
+                case "insertar" -> estructura(resto, true);
+                case "eliminar" -> estructura(resto, false);
+                case "ordenar" -> ordenar(resto);
+                case "formato" -> formato(resto);
                 case "ciclos" -> ciclos();
                 case "recalculo", "recálculo" -> salida.println("Último recálculo: " + resumir(hoja.ultimoRecalculo()));
                 case "guardar" -> {
@@ -107,7 +119,7 @@ public class Consola {
                 }
             }
         } catch (ErrorSintaxis e) {
-            salida.println("Error de sintaxis: " + e.getMessage());
+            salida.println("Error de sintaxis: " + e.marcado());
         } catch (NoSuchFileException e) {
             salida.println("Error: no existe la ruta " + e.getFile());
         } catch (CharacterCodingException e) {
@@ -125,10 +137,83 @@ public class Consola {
         if (entrada.isBlank()) {
             salida.println(ref + " vacía");
         } else {
-            salida.println(ref + " = " + hoja.valor(ref).mostrar());
+            salida.println(ref + " = " + hoja.mostrar(ref));
+            if (entrada.startsWith("=")) avisarFunciones(entrada.substring(1));
             List<Referencia> ciclo = hoja.cicloDe(ref);
             if (!ciclo.isEmpty()) salida.println("Aviso: referencia circular " + camino(ciclo));
         }
+    }
+
+    private void avisarFunciones(String formula) {
+        Sugerencias.revisar(formula).ifPresent(aviso -> salida.println("Aviso: " + aviso));
+    }
+
+    private void historial(String verbo, Set<Referencia> tocadas) {
+        if (tocadas.isEmpty()) {
+            salida.println(verbo.equals("Deshecho") ? "No hay nada que deshacer" : "No hay nada que rehacer");
+        } else {
+            salida.println(verbo + ": " + tocadas.stream().limit(8).map(Referencia::toString)
+                    .collect(Collectors.joining(", ")) + (tocadas.size() > 8 ? "… (" + tocadas.size() + " celdas)" : ""));
+        }
+    }
+
+    /** insertar fila 3 [cuántas] · eliminar columna B [cuántas] */
+    private void estructura(String resto, boolean insertar) {
+        String[] a = resto.strip().split("\\s+");
+        Eje eje = switch (a[0].toLowerCase()) {
+            case "fila", "filas" -> Eje.FILA;
+            case "columna", "columnas" -> Eje.COLUMNA;
+            default -> null;
+        };
+        String verbo = insertar ? "insertar" : "eliminar";
+        if (eje == null || a.length < 2 || a.length > 3) {
+            throw new IllegalArgumentException("Uso: " + verbo + " fila 3 [cuántas], " + verbo + " columna B [cuántas]");
+        }
+        int posicion = eje == Eje.FILA ? entero(a[1]) - 1 : columna(a[1]);
+        int cuantas = a.length == 3 ? entero(a[2]) : 1;
+        if (insertar) {
+            Estructura.insertar(hoja, eje, posicion, cuantas);
+        } else {
+            Estructura.eliminar(hoja, eje, posicion, cuantas);
+        }
+        String que = (eje == Eje.FILA ? "fila" : "columna") + (cuantas == 1 ? "" : "s");
+        salida.println((insertar ? "Insertada" : "Eliminada") + (cuantas == 1 ? " " : "s " + cuantas + " ") + que
+                + (insertar ? " delante de " : cuantas == 1 ? " " : " desde ") + a[1].toUpperCase());
+    }
+
+    /** ordenar A2:C9 B [desc] [C [desc]...] */
+    private void ordenar(String resto) {
+        String[] a = resto.strip().split("\\s+");
+        if (a.length < 2) throw new IllegalArgumentException("Uso: ordenar A2:C9 B [desc] (sin incluir la cabecera)");
+        List<Ordenador.Clave> claves = new ArrayList<>();
+        for (int i = 1; i < a.length; i++) {
+            int col = columna(a[i]);
+            String sentido = i + 1 < a.length ? a[i + 1].toLowerCase() : "";
+            boolean hay = sentido.equals("asc") || sentido.equals("desc"); // no son columnas: tienen más de 2 letras
+            claves.add(new Ordenador.Clave(col, sentido.equals("desc")));
+            if (hay) i++;
+        }
+        salida.println("Ordenado " + Ordenador.ordenar(hoja, Area.parsear(a[0]), claves));
+    }
+
+    /** formato B2:B9 2€ miles · formato B2 general */
+    private void formato(String resto) {
+        String[] a = resto.strip().split("\\s+", 2);
+        if (a.length < 2) throw new IllegalArgumentException("Uso: formato B2:B9 2€ (o 2, 1%, 0 miles, general)");
+        Area area = Area.parsear(a[0]);
+        Formato f = a[1].strip().equalsIgnoreCase("general") ? null : Formato.parsear(a[1]);
+        hoja.formatear(area, f);
+        salida.println("Formato de " + area + ": " + (f == null ? "general" : f));
+    }
+
+    private static int entero(String s) {
+        if (!s.matches("\\d{1,5}")) throw new IllegalArgumentException("Se esperaba un número y se encontró '" + s + "'");
+        return Integer.parseInt(s);
+    }
+
+    private static int columna(String s) {
+        if (!s.matches("[A-Za-z]{1,2}")) throw new IllegalArgumentException("Columna no válida: '" + s + "'");
+        return Referencia.columnaDesdeLetras(s);
     }
 
     private void ciclos() {
@@ -178,6 +263,9 @@ public class Consola {
         salida.println("Celda      " + ref);
         salida.println("Entrada    " + (hoja.entrada(ref).isEmpty() ? "(vacía)" : hoja.entrada(ref)));
         salida.println("Valor      " + describir(hoja.valor(ref)));
+        if (hoja.formato(ref) != null) {
+            salida.println("Formato    " + hoja.formato(ref) + " → " + hoja.mostrar(ref));
+        }
         salida.println("Usa        " + usa(ref));
         salida.println("La usan    " + lista(hoja.dependientes(ref)));
     }
@@ -187,6 +275,7 @@ public class Consola {
         String e = expr.startsWith("=") ? expr.substring(1) : expr;
         Valor v = new Evaluador(hoja::valor).evaluar(Parser.parsear(e));
         salida.println(v.mostrar());
+        avisarFunciones(e);
     }
 
     private static String describir(Valor v) {
@@ -224,6 +313,11 @@ public class Consola {
                   borrar A1         vacía una celda o un rango (borrar A1:B3)
                   copiar D2 D3:D9   copia ajustando las fórmulas ($A$1 no se mueve)
                   rellenar D2:D9    copia la primera fila hacia abajo (o la celda a la derecha)
+                  formato D2:D9 2€  decimales fijos: 2, 1%, 2€, 0 miles, 2€ miles, general
+                  ordenar A2:D9 B   ordena filas por la columna B (ordenar A2:D9 B desc A)
+                  insertar fila 3   mete una fila delante de la 3 (insertar columna B 2: dos)
+                  eliminar fila 3   quita la fila y ajusta las fórmulas (o eliminar columna B)
+                  deshacer          deshace el último cambio  rehacer          lo repite
                   ver               muestra la hoja con los valores
                   formulas          muestra la hoja con las fórmulas
                   celda A2          detalle de una celda (valor, de quién depende...)

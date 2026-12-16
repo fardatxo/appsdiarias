@@ -42,6 +42,7 @@ public class Pruebas {
         pruebasConsola();
         PruebasGrafo.todas();
         PruebasDatos.todas();
+        PruebasEdicion.todas();
 
         System.out.println();
         System.out.println(pasadas + " pruebas pasadas, " + falladas + " falladas");

@@ -12,10 +12,12 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Una hoja de cálculo: un mapa disperso de celdas (solo se guardan las que tienen algo).
@@ -33,6 +35,9 @@ public class Hoja {
     }
 
     private final SortedMap<Referencia, Celda> celdas = new TreeMap<>();
+
+    private final Map<Referencia, Formato> formatos = new TreeMap<>();
+    private final Historial historial = new Historial();
 
     private final Grafo grafo = new Grafo();
     private final Map<Referencia, Valor> valores = new HashMap<>();
@@ -58,28 +63,105 @@ public class Hoja {
      * mal escrita, no cambia ninguna.
      */
     public void establecerVarias(Map<Referencia, String> entradas) {
+        cambiar(entradas, Map.of());
+    }
+
+    /**
+     * Cambia a la vez contenidos y formatos (un formato null es "general"). Por aquí pasan todos
+     * los cambios de la hoja, y cada llamada es un paso de deshacer.
+     */
+    public void cambiar(Map<Referencia, String> entradas, Map<Referencia, Formato> nuevosFormatos) {
         Map<Referencia, Celda> nuevas = new TreeMap<>(); // null = borrar
         entradas.forEach((ref, entrada) -> {
             String e = entrada == null ? "" : entrada.strip();
             nuevas.put(ref, e.isEmpty() ? null : interpretar(e));
         });
-        nuevas.forEach((ref, celda) -> {
+        Map<Referencia, Historial.Estado> antes = new TreeMap<>();
+        Map<Referencia, Historial.Estado> despues = new TreeMap<>();
+        Set<Referencia> tocadas = new TreeSet<>(nuevas.keySet());
+        tocadas.addAll(nuevosFormatos.keySet());
+        for (Referencia ref : tocadas) {
+            Historial.Estado viejo = new Historial.Estado(celdas.get(ref), formatos.get(ref));
+            Historial.Estado nuevo = new Historial.Estado(
+                    nuevas.containsKey(ref) ? nuevas.get(ref) : viejo.celda(),
+                    nuevosFormatos.containsKey(ref) ? nuevosFormatos.get(ref) : viejo.formato());
+            if (viejo.equals(nuevo)) continue; // escribir lo mismo no es un cambio
+            antes.put(ref, viejo);
+            despues.put(ref, nuevo);
+        }
+        if (!despues.isEmpty()) historial.apuntar(new Historial.Cambio(antes, despues));
+        aplicar(despues);
+    }
+
+    /** Deshace el último cambio y devuelve las celdas que ha tocado (ninguna si no había qué deshacer). */
+    public Set<Referencia> deshacer() {
+        Historial.Cambio c = historial.deshacer();
+        return c == null ? Set.of() : aplicar(c.antes());
+    }
+
+    /** Vuelve a aplicar el último cambio deshecho. */
+    public Set<Referencia> rehacer() {
+        Historial.Cambio c = historial.rehacer();
+        return c == null ? Set.of() : aplicar(c.despues());
+    }
+
+    /** Deja las celdas en el estado indicado y recalcula las que han cambiado de contenido. */
+    private Set<Referencia> aplicar(Map<Referencia, Historial.Estado> estados) {
+        List<Referencia> cambiadas = new ArrayList<>();
+        estados.forEach((ref, estado) -> {
+            if (estado.formato() == null) {
+                formatos.remove(ref);
+            } else {
+                formatos.put(ref, estado.formato());
+            }
+            Celda celda = estado.celda();
+            if (Objects.equals(celda, celdas.get(ref))) return; // solo cambiaba el formato
             if (celda == null) {
                 celdas.remove(ref);
             } else {
                 celdas.put(ref, celda);
             }
             grafo.actualizar(ref, celda == null ? null : celda.formula());
+            cambiadas.add(ref);
         });
-        recalcular(nuevas.keySet());
+        recalcular(cambiadas);
+        return estados.keySet();
     }
 
-    /** Vacía la hoja y la llena con estas celdas (para abrir un fichero). */
-    public void reemplazarTodo(Map<Referencia, String> entradas) {
+    /** Vacía la hoja y la llena con estas celdas y formatos (para abrir un fichero). */
+    public void reemplazarTodo(Map<Referencia, String> entradas, Map<Referencia, Formato> nuevosFormatos) {
         Map<Referencia, String> cambios = new HashMap<>();
         celdas.keySet().forEach(r -> cambios.put(r, ""));
         cambios.putAll(entradas);
-        establecerVarias(cambios);
+        Map<Referencia, Formato> cambiosFormato = new HashMap<>();
+        formatos.keySet().forEach(r -> cambiosFormato.put(r, null));
+        cambiosFormato.putAll(nuevosFormatos);
+        cambiar(cambios, cambiosFormato);
+    }
+
+    /** Pone un formato a todas las celdas de un área; null vuelve al formato general. */
+    public void formatear(Area area, Formato formato) {
+        if (area.tamano() > Copiador.MAX_CELDAS) {
+            throw new IllegalArgumentException("Demasiadas celdas: " + area.tamano() + " (máximo " + Copiador.MAX_CELDAS + ")");
+        }
+        Map<Referencia, Formato> cambios = new HashMap<>();
+        area.celdas().forEach(r -> cambios.put(r, formato));
+        cambiar(Map.of(), cambios);
+    }
+
+    /** Formato de una celda, o null si es el general. */
+    public Formato formato(Referencia ref) {
+        return formatos.get(ref);
+    }
+
+    public Map<Referencia, Formato> formatos() {
+        return Collections.unmodifiableMap(formatos);
+    }
+
+    /** El valor de una celda como se ve en la tabla, con su formato aplicado. */
+    public String mostrar(Referencia ref) {
+        Formato f = formatos.get(ref);
+        return f == null ? valor(ref).mostrar() : f.aplicar(valor(ref));
     }
 
     /** Lanza {@link ErrorSintaxis} si la entrada es una fórmula mal escrita. */

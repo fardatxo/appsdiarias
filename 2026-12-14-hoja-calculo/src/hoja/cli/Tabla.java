@@ -54,7 +54,7 @@ public final class Tabla {
                     derecha[f][c] = false;
                 } else {
                     Valor v = hoja.valor(r);
-                    t = v.mostrar();
+                    t = hoja.mostrar(r);
                     derecha[f][c] = v instanceof Valor.Numero || v instanceof Valor.Logico || v instanceof Valor.Error;
                 }
                 t = recortar(t);
