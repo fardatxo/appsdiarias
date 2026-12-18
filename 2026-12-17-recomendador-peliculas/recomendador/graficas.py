@@ -76,3 +76,57 @@ def grafica_curva_k(ks, curvas, referencia):
             ylabel="RMSE en validación")
     eje.legend(frameon=False)
     return _guardar(fig, "curva_k.png")
+
+
+def grafica_factores(factores, curvas):
+    """RMSE en validación según el número de factores, una línea por regularización.
+
+    λ es una cantidad ordenada, así que se pinta con un solo tono de claro a oscuro.
+    """
+    fig, eje = _ejes(7.5)
+    for (reg, errores), color in zip(sorted(curvas.items()), ("#86b6ef", AZUL, "#0d366b")):
+        eje.plot(factores, errores, color=color, lw=2, marker="o", ms=7, label=f"λ = {reg:g}")
+    eje.set_xscale("log", base=2)
+    eje.set_xticks(factores, [str(f) for f in factores])
+    eje.minorticks_off()
+    eje.set(title="ALS: la regularización importa más que el número de factores",
+            xlabel="Número de factores", ylabel="RMSE en validación")
+    eje.legend(frameon=False)
+    return _guardar(fig, "factores.png")
+
+
+def grafica_aprendizaje(historiales, nombre):
+    """Error en train y validación por vuelta; un panel por regularización."""
+    fig, ejes = _ejes(10, 3.8, len(historiales))
+    for eje, (titulo, h) in zip(ejes, historiales.items()):
+        x = np.arange(1, len(h["train"]) + 1)
+        eje.plot(x, h["train"], color=AZUL, lw=2, label="train")
+        eje.plot(x, h["validacion"], color=NARANJA, lw=2, label="validación")
+        mejor = int(np.argmin(h["validacion"]))
+        eje.plot(x[mejor], h["validacion"][mejor], "o", ms=8, color=NARANJA, mec="white")
+        eje.annotate(f"mejor: {h['validacion'][mejor]:.3f} (vuelta {mejor + 1})",
+                     (x[mejor], h["validacion"][mejor]), xytext=(8 if mejor < len(x) / 2 else 0, -18), color=TEXTO,
+                     textcoords="offset points", ha="left" if mejor < len(x) / 2 else "right")
+        eje.set(title=titulo, xlabel="Vuelta")
+    tope = max(max(h["validacion"]) for h in historiales.values())
+    suelo = min(min(h["train"]) for h in historiales.values())
+    for eje in ejes:
+        eje.set_ylim(suelo - 0.05, tope + 0.1)
+    ejes[0].set_ylabel("RMSE")
+    ejes[-1].legend(frameon=False, loc="lower left")  # ahí nunca hay curvas
+    return _guardar(fig, nombre)
+
+
+def grafica_mapa(puntos, peliculas, generos):
+    """Mapa de películas repetido por género: en azul ese género, en gris el resto."""
+    fig, ejes = plt.subplots(2, 5, figsize=(11, 5), layout="constrained",
+                             sharex=True, sharey=True)
+    for eje, genero in zip(ejes.flat, generos):
+        es = np.array([genero in p.generos for p in peliculas])
+        eje.scatter(*puntos[~es].T, s=10, color="#d4d4d4")
+        eje.scatter(*puntos[es].T, s=24, color=AZUL, edgecolor="white", linewidth=0.5)
+        eje.set_title(genero, fontsize=10, color=TEXTO)
+        eje.set(xticks=[], yticks=[])
+        eje.spines[:].set_color("#e0e0e0")
+    fig.suptitle("Cada punto es una película; cerca = factores parecidos (t-SNE)", fontsize=11)
+    return _guardar(fig, "mapa.png")

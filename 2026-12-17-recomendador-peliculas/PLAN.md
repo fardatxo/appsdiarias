@@ -35,10 +35,14 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   explicadas ("porque viste..."), películas similares y recomendación a un usuario nuevo
   sin reentrenar; CLI `datos` / `peliculas` / `evaluar` / `curva` / `recomendar` /
   `similares` / `nuevo`; 3 gráficas; 32 tests y README inicial.
-- [ ] **Día 2 (vie 2026-12-18)** — Factorización de matrices: rasgos latentes aprendidos
+- [x] **Día 2 (vie 2026-12-18)** — Factorización de matrices: rasgos latentes aprendidos
   con descenso de gradiente estocástico (SGD) y con mínimos cuadrados alternos (ALS),
-  regularización, parada temprana, elección del número de factores con validación, curvas de
-  aprendizaje, guardar/cargar el modelo y mapa 2D de películas según sus factores.
+  regularización, parada temprana y reentreno con todo el train, elección del número de
+  factores con validación, curvas de aprendizaje, guardar/cargar el modelo en `.npz`,
+  usuario nuevo sin reentrenar (*fold-in*) y explicación exacta de cada nota con ALS; mapa
+  2D de películas con t-SNE propio (el PCA no separaba los géneros); comandos `factores` /
+  `aprendizaje` / `entrenar` / `mapa` y opciones `--modelo` y `--cargar`; 34 tests nuevos.
+  RMSE en test: 0,973 (vecinos) → 0,939 (ALS).
 - [ ] **Día 3 (sáb 2026-12-19)** — Evaluar la lista, no solo la nota: precisión@k,
   recall@k, NDCG@k, cobertura, diversidad y sesgo de popularidad; modelo de más populares
   como referencia; BPR (aprender a ordenar con datos implícitos: visto / no visto) y

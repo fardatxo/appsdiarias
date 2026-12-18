@@ -6,7 +6,10 @@ import sys
 import numpy as np
 
 from recomendador.basicos import MediaGlobal, MediaPelicula, Sesgos
-from recomendador.datos import generar_mundo, partir
+from recomendador.datos import GENEROS, generar_mundo, partir
+from recomendador.factorizacion import (ALS, MODELOS, SGD, acierto_de_genero,
+                                        acierto_en_mapa, cargar, entrenar_con_parada,
+                                        proyectar_2d, tsne, unitarios)
 from recomendador.metricas import evaluar, rmse
 from recomendador.vecinos import SIMILITUDES, Vecinos
 
@@ -17,6 +20,28 @@ def ficha(p):
 
 def crear_vecinos(args, modo=None):
     return Vecinos(modo or args.modo, args.k, args.similitud, args.encogimiento, args.freno)
+
+
+def crear_factorizacion(args, regularizacion=None):
+    """Crea el SGD o ALS pedido; lo que no se indica queda en su valor por defecto."""
+    opciones = {"factores": args.factores, "semilla": args.semilla}
+    if regularizacion is None:
+        regularizacion = args.regularizacion
+    if regularizacion is not None:
+        opciones["regularizacion"] = regularizacion
+    return MODELOS[args.modelo](**opciones)
+
+
+def modelo_para_usar(args, mundo, modo="peliculas"):
+    """El modelo con el que recomendar: uno guardado o uno entrenado ahora mismo."""
+    if args.cargar:
+        modelo = cargar(args.cargar)
+        if len(modelo.Q) != len(mundo.peliculas):
+            raise ValueError("El modelo guardado es de otro catálogo de películas")
+        return modelo
+    if args.modelo == "vecinos":
+        return crear_vecinos(args, modo).entrenar(mundo.valoraciones)
+    return entrenar_con_parada(crear_factorizacion(args), mundo.valoraciones)[0]
 
 
 def cmd_datos(args, mundo):
@@ -52,12 +77,18 @@ def cmd_evaluar(args, mundo):
         "Sesgos": Sesgos(),
         "Vecinos: usuarios": crear_vecinos(args, "usuarios"),
         "Vecinos: películas": crear_vecinos(args, "peliculas"),
+        "Factorización: SGD": SGD(),
+        "Factorización: ALS": ALS(),
     }
     print(f"Train: {len(train)} notas · Test: {len(test)} notas\n")
     print(f"{'Modelo':<24}{'RMSE':>8}{'MAE':>8}")
     resultados = {}
     for nombre, modelo in modelos.items():
-        r = resultados[nombre] = evaluar(modelo.entrenar(train), test)
+        if isinstance(modelo, (SGD, ALS)):
+            entrenar_con_parada(modelo, train)
+        else:
+            modelo.entrenar(train)
+        r = resultados[nombre] = evaluar(modelo, test)
         print(f"{nombre:<24}{r['rmse']:>8.3f}{r['mae']:>8.3f}")
     oraculo = rmse(test.notas, mundo.esperada[test.usuarios, test.peliculas])
     print(f"{'(mejor RMSE posible)':<24}{oraculo:>8.3f}")
@@ -85,8 +116,67 @@ def cmd_curva(args, mundo):
     print(f"\nGráfica: {grafica_curva_k(ks, curvas, referencia)}")
 
 
+def cmd_factores(args, mundo):
+    # Sin parada temprana, para ver el sobreajuste que evita la regularización.
+    train, _ = partir(mundo.valoraciones, 0.2, args.semilla)
+    entreno, validacion = partir(train, 0.2, args.semilla + 1)
+    factores, regs = [1, 2, 5, 10, 20, 40], [3.0, 8.0, 20.0]
+    curvas = {}
+    print("ALS, 30 vueltas. RMSE en validación:\n")
+    print(f"{'factores':<12}" + "".join(f"{f:>8}" for f in factores))
+    for reg in regs:
+        curvas[reg] = [evaluar(ALS(f, reg, vueltas=30).entrenar(entreno), validacion)["rmse"]
+                       for f in factores]
+        print(f"{f'λ = {reg:g}':<12}" + "".join(f"{e:>8.3f}" for e in curvas[reg]))
+    error, reg, f = min((e, r, f) for r in regs for f, e in zip(factores, curvas[r]))
+    print(f"\nMejor: {f} factores con λ = {reg:g} ({error:.3f})")
+    from recomendador.graficas import grafica_factores
+    print(f"Gráfica: {grafica_factores(factores, curvas)}")
+
+
+def cmd_aprendizaje(args, mundo):
+    train, _ = partir(mundo.valoraciones, 0.2, args.semilla)
+    entreno, validacion = partir(train, 0.2, args.semilla + 1)
+    historiales = {}
+    floja = {"sgd": 0.01, "als": 1.0}[args.modelo]
+    for modelo in (crear_factorizacion(args, floja), crear_factorizacion(args)):
+        modelo.vueltas = modelo.paciencia = args.vueltas  # sin parar, para ver la curva entera
+        h = modelo.entrenar(entreno, validacion).historial
+        titulo = f"{args.modelo.upper()} con λ = {modelo.regularizacion:g}"
+        historiales[titulo] = h
+        mejor = modelo.mejor_vuelta
+        print(f"{titulo}: mejor vuelta {mejor} (train {h['train'][mejor - 1]:.3f}, validación "
+              f"{h['validacion'][mejor - 1]:.3f}); al final train {h['train'][-1]:.3f}, "
+              f"validación {h['validacion'][-1]:.3f}")
+    from recomendador.graficas import grafica_aprendizaje
+    print(f"\nGráfica: {grafica_aprendizaje(historiales, f'aprendizaje_{args.modelo}.png')}")
+
+
+def cmd_entrenar(args, mundo):
+    modelo, _ = entrenar_con_parada(crear_factorizacion(args), mundo.valoraciones)
+    ruta = modelo.guardar(args.salida)
+    print(f"{args.modelo.upper()} con {modelo.factores} factores, {modelo.mejor_vuelta} vueltas "
+          f"elegidas con validación.\nGuardado en {ruta} ({ruta.stat().st_size / 1024:.0f} KB)")
+
+
+def cmd_mapa(args, mundo):
+    modelo, _ = entrenar_con_parada(crear_factorizacion(args), mundo.valoraciones)
+    rasgos = unitarios(modelo.Q)
+    pca, varianza = proyectar_2d(rasgos)
+    puntos = tsne(rasgos)
+    acierto, azar = acierto_de_genero(modelo, mundo.peliculas)
+    print("De las 5 películas más cercanas a cada una, ¿cuántas comparten género?\n")
+    print(f"  parejas al azar              {azar:>5.0%}")
+    print(f"  con todos los factores       {acierto:>5.0%}")
+    print(f"  en el mapa 2D con PCA        {acierto_en_mapa(pca, mundo.peliculas):>5.0%}"
+          f"   (conserva el {varianza.sum():.0%} de la varianza)")
+    print(f"  en el mapa 2D con t-SNE      {acierto_en_mapa(puntos, mundo.peliculas):>5.0%}")
+    from recomendador.graficas import grafica_mapa
+    print(f"\nGráfica: {grafica_mapa(puntos, mundo.peliculas, GENEROS)}")
+
+
 def cmd_recomendar(args, mundo):
-    modelo = crear_vecinos(args).entrenar(mundo.valoraciones)
+    modelo = modelo_para_usar(args, mundo, args.modo)
     recomendadas = modelo.recomendar(args.usuario, args.n)
     vistas = np.flatnonzero(modelo.M[args.usuario])
     favoritas = vistas[np.argsort(-modelo.R[args.usuario, vistas], kind="stable")[:5]]
@@ -96,7 +186,7 @@ def cmd_recomendar(args, mundo):
     print("\nRecomendadas:")
     for i, nota in recomendadas:
         print(f"  {nota:.2f}  #{i:<3d} {ficha(mundo.peliculas[i])}")
-        if args.modo == "peliculas":
+        if isinstance(modelo, ALS) or getattr(modelo, "modo", None) == "peliculas":
             motivos = [f"{mundo.peliculas[j].titulo} ({r:.0f}★)"
                        for j, r, _ in modelo.explicar(args.usuario, i, 2)]
             if motivos:
@@ -104,7 +194,7 @@ def cmd_recomendar(args, mundo):
 
 
 def cmd_similares(args, mundo):
-    modelo = crear_vecinos(args, "peliculas").entrenar(mundo.valoraciones)
+    modelo = modelo_para_usar(args, mundo)
     parecidas = modelo.similares(args.pelicula, args.n)
     print(f"Parecidas a {ficha(mundo.peliculas[args.pelicula])}:")
     for i, s in parecidas:
@@ -125,7 +215,7 @@ def leer_notas(texto):
 
 def cmd_nuevo(args, mundo):
     notas = leer_notas(args.notas)
-    modelo = crear_vecinos(args, "peliculas").entrenar(mundo.valoraciones)
+    modelo = modelo_para_usar(args, mundo)
     recomendadas = modelo.recomendar_nuevo(notas, args.n)
     print("Tus notas:")
     for i, nota in notas.items():
@@ -155,23 +245,44 @@ def crear_parser():
         if modo:
             p.add_argument("--modo", choices=("usuarios", "peliculas"), default="peliculas")
 
+    def opciones_factorizacion(p, modelos=("als", "sgd")):
+        p.add_argument("--modelo", choices=modelos, default=modelos[0])
+        p.add_argument("--factores", type=int, default=10, help="rasgos ocultos (SGD y ALS)")
+        p.add_argument("--regularizacion", type=float, help="λ de SGD o ALS")
+
+    def opciones_uso(p):
+        opciones_factorizacion(p, ("vecinos", "als", "sgd"))
+        p.add_argument("--cargar", metavar="FICHERO.npz",
+                       help="usa un modelo creado con 'entrenar'")
+
     comando("datos", cmd_datos, "resumen y gráfica de los datos")
     p = comando("peliculas", cmd_peliculas, "lista o busca películas")
     p.add_argument("--buscar", default="", help="texto del título, año o género")
     opciones_vecinos(comando("evaluar", cmd_evaluar, "compara los modelos en test"))
     opciones_vecinos(comando("curva", cmd_curva, "error de validación según k"))
+    comando("factores", cmd_factores, "error según factores y regularización (ALS)")
+    p = comando("aprendizaje", cmd_aprendizaje, "curvas de aprendizaje y sobreajuste")
+    opciones_factorizacion(p)
+    p.add_argument("--vueltas", type=int, default=60)
+    p = comando("entrenar", cmd_entrenar, "entrena SGD o ALS y guarda el modelo")
+    opciones_factorizacion(p)
+    p.add_argument("--salida", default="modelos/als.npz", metavar="FICHERO.npz")
+    opciones_factorizacion(comando("mapa", cmd_mapa, "mapa 2D de las películas"))
     p = comando("recomendar", cmd_recomendar, "recomendaciones para un usuario")
     p.add_argument("--usuario", type=int, required=True)
     p.add_argument("--n", type=int, default=5)
     opciones_vecinos(p, modo=True)
+    opciones_uso(p)
     p = comando("similares", cmd_similares, "películas parecidas a otra")
     p.add_argument("--pelicula", type=int, required=True)
     p.add_argument("--n", type=int, default=5)
     opciones_vecinos(p)
+    opciones_uso(p)
     p = comando("nuevo", cmd_nuevo, "recomienda a partir de tus propias notas")
     p.add_argument("--notas", required=True, help="por ejemplo 4:5,14:4,8:1")
     p.add_argument("--n", type=int, default=5)
     opciones_vecinos(p)
+    opciones_uso(p)
     return parser
 
 
