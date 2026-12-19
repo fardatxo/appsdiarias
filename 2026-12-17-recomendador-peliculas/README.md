@@ -1,6 +1,6 @@
 # recomendador-peliculas 🎬
 
-> 🚧 Proyecto en curso: día 2 de 4. Plan e hitos en [PLAN.md](PLAN.md).
+> 🚧 Proyecto en curso: día 3 de 4. Plan e hitos en [PLAN.md](PLAN.md).
 
 Sistema de recomendación **desde cero** con numpy: aprende de las notas que unos usuarios
 han puesto a unas películas, predice las que faltan y recomienda las mejores, explicando por
@@ -33,6 +33,7 @@ Los modelos van de menos a más:
    - *Entre películas*: "se parece a otras que te gustaron". Permite explicar el motivo y
      atender a un usuario nuevo sin reentrenar.
 4. **Factorización de matrices**: el modelo descubre solo unos rasgos ocultos (ver abajo).
+5. **BPR** y **mezcla**: no predicen notas, ordenan películas (ver "La lista, no la nota").
 
 **¿Qué es parecerse?** Se comparan solo las películas en común, con una de estas medidas:
 coseno, correlación de Pearson o coseno sobre *residuos* (lo que queda al quitar los sesgos,
@@ -96,7 +97,7 @@ Hay dos maneras, ambas en `factorizacion.py`:
 | Idea | mira 32 notas, corrige un poco y sigue | fija las películas y resuelve los usuarios; luego al revés |
 | Cada paso | aproximado | solución exacta (regresión ridge) |
 | Hay que ajustar | tasa, λ, factores, vueltas | λ, factores |
-| Extra | se adapta a otros objetivos (día 3) | permite explicar cada nota de forma exacta |
+| Extra | se adapta a otros objetivos (como BPR) | permite explicar cada nota de forma exacta |
 
 **Regularización (λ)**: castiga los números grandes. Sin ella, 10 factores por usuario
 memorizan sus 25 notas: el error de train se desploma y el de validación *sube*. Eso es el
@@ -131,6 +132,69 @@ significa parecerse, pero los ejes y las distancias grandes no significan nada.
 
 ![Mapa de películas](graficas/mapa.png)
 
+## La lista, no la nota
+
+El RMSE da la misma importancia a todas las notas, pero el usuario solo ve **las 10 primeras**.
+`ranking` ordena, para cada uno, todo lo que no ha visto en train y mira qué hay arriba:
+
+- **Precisión@10**: de las 10 recomendadas, cuántas estaban en su test.
+- **Recall@10**: de las que estaban en su test, cuántas salen entre las 10.
+- **NDCG@10**: como la precisión, pero acertar en el puesto 1 vale más que en el 10. 1 = perfecto.
+- **AUC**: probabilidad de poner un acierto por delante de otra película cualquiera. 0,5 = azar.
+- **Cobertura**: parte del catálogo que se recomienda a alguien.
+- **Diversidad**: cuánto cambian los géneros dentro de una lista.
+- **Popularidad**: qué parte de los usuarios ha visto ya lo recomendado.
+- **Nota real**: la nota que el usuario pondría de media a lo recomendado. Solo se puede saber
+  porque los datos son inventados.
+
+Media de 5 particiones (la desviación del NDCG entre particiones es de 0,006 como mucho):
+
+| Modelo | Precisión | NDCG | NDCG (solo notas ≥ 4) | Cobertura | Popularidad | Nota real |
+|---|---|---|---|---|---|---|
+| Azar | 0,038 | 0,049 | 0,041 | 100 % | 12 % | 3,30 |
+| Más populares | **0,155** | **0,239** | 0,193 | 17 % | 36 % | 3,29 |
+| Media de la película | 0,041 | 0,057 | 0,066 | 10 % | 13 % | 3,96 |
+| Vecinos entre usuarios | 0,052 | 0,070 | 0,086 | 38 % | 13 % | 4,14 |
+| Vecinos entre películas | 0,057 | 0,077 | 0,095 | 46 % | 14 % | 4,19 |
+| Factorización SGD | 0,059 | 0,080 | 0,103 | 73 % | 13 % | 4,27 |
+| Factorización ALS | 0,074 | 0,105 | 0,131 | 53 % | 15 % | **4,28** |
+| BPR (lo visto) | 0,154 | 0,236 | 0,192 | 18 % | 35 % | 3,31 |
+| BPR (lo que gustó) | 0,143 | 0,225 | 0,199 | 18 % | 34 % | 3,52 |
+| Mezcla (peso 0,5) | 0,151 | 0,236 | **0,228** | 28 % | 33 % | 3,72 |
+| *Máximo: sabiendo qué verá* | *0,175* | *0,276* | *0,279* | | | |
+| *Máximo: sabiendo qué le gusta* | *0,083* | *0,115* | *0,162* | | | *4,75* |
+
+![Comparación de listas](graficas/ranking.png)
+
+**La sorpresa**: el modelo con mejor RMSE (ALS) acierta la mitad que recomendar a todos lo más
+visto. ¿Es peor? No: es la métrica la que engaña. El test solo contiene lo que la gente
+*llegó a ver*, y eso depende sobre todo de la popularidad. Si se recomienda una joya que nadie
+conoce, cuenta como fallo. La prueba es que ordenar con los gustos **reales** (4,75 de nota)
+también saca menos precisión que lo más popular. Es el **sesgo de popularidad**, y por eso
+las plataformas comprueban sus cambios con usuarios de verdad (pruebas A/B).
+
+### BPR: aprender a ordenar sin notas
+
+Casi nadie puntúa, pero todos dejan rastro de lo que ven (**datos implícitos**). BPR usa solo
+eso: toma una película vista y otra no vista del mismo usuario y mueve los factores para que la
+primera quede por delante. Es SGD, como antes, con otro objetivo.
+
+Aquí **empata con los más populares**, no les gana. No es un fallo del código: en estos datos
+el gusto influye poco en lo que se ve y no hay casi nada personal que aprender. `gusto` lo
+comprueba generando mundos en los que pesa más. Cuando la gente elige por gusto, BPR consigue
+0,508 frente a 0,113:
+
+![NDCG según el peso del gusto](graficas/gusto.png)
+
+### Mezcla: lo verá y le gustará
+
+Suma las dos señales: `log(1 + popularidad) + peso · nota predicha por ALS`. Con peso 0,5,
+elegido con validación (es el mejor en "NDCG solo notas ≥ 4"), casi no pierde aciertos,
+sube la nota real de 3,29 a 3,72 y es el que más acierta entre las películas que **gustaron**.
+El peso es una decisión de negocio, no solo técnica:
+
+![Equilibrio entre acertar y gustar](graficas/mezcla.png)
+
 ## Cómo ejecutarlo
 
 ```bash
@@ -142,14 +206,19 @@ python main.py curva                               # error según k (validación
 python main.py factores                            # error según factores y λ
 python main.py aprendizaje --modelo sgd --vueltas 300   # ver el sobreajuste
 python main.py mapa                                # mapa 2D de películas
+python main.py ranking                             # calidad de las listas (medio minuto)
+python main.py ranking --nota-minima 4 --k 5       # acierto = vista y con un 4 o un 5
+python main.py mezcla                              # popularidad frente a gusto
+python main.py gusto                               # cuándo aprende algo BPR
 python main.py recomendar --usuario 7              # con explicación
 python main.py recomendar --usuario 7 --modo usuarios --k 40
 python main.py similares --pelicula 4
 python main.py nuevo --notas 4:5,14:5,24:4,8:1,18:1   # ¡tus propias notas!
 python main.py recomendar --usuario 7 --modelo als      # también en similares y nuevo
+python main.py recomendar --usuario 7 --modelo mezcla --peso 1   # o bpr, o populares
 python main.py entrenar --salida modelos/als.npz   # guardar el modelo...
 python main.py recomendar --usuario 7 --cargar modelos/als.npz   # ...y usarlo
-python -m pytest -q                                # 66 tests
+python -m pytest -q                                # 86 tests
 ```
 
 Ejemplo de `nuevo` (con vecinos) para alguien a quien le gusta la fantasía y no el terror:
@@ -175,6 +244,8 @@ recomendador/
   basicos.py             clase común, medias y sesgos
   vecinos.py             similitudes y k-NN entre usuarios o películas
   factorizacion.py       SGD, ALS, parada temprana, guardar/cargar, PCA y t-SNE
+  implicito.py           más populares, BPR y mezcla
+  ranking.py             precisión, recall, NDCG, AUC, cobertura, diversidad...
   graficas.py            PNG con matplotlib
-tests/                   66 tests
+tests/                   86 tests
 ```

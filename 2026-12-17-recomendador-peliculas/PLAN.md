@@ -43,10 +43,13 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   2D de películas con t-SNE propio (el PCA no separaba los géneros); comandos `factores` /
   `aprendizaje` / `entrenar` / `mapa` y opciones `--modelo` y `--cargar`; 34 tests nuevos.
   RMSE en test: 0,973 (vecinos) → 0,939 (ALS).
-- [ ] **Día 3 (sáb 2026-12-19)** — Evaluar la lista, no solo la nota: precisión@k,
-  recall@k, NDCG@k, cobertura, diversidad y sesgo de popularidad; modelo de más populares
-  como referencia; BPR (aprender a ordenar con datos implícitos: visto / no visto) y
-  comparación de todos los modelos con varias semillas.
+- [x] **Día 3 (sáb 2026-12-19)** — Evaluar la lista, no solo la nota: precisión@k,
+  recall@k, NDCG@k, AUC, cobertura, diversidad, popularidad y nota real (la conocemos por ser
+  datos inventados); más populares y azar como referencia; BPR (ordenar con datos implícitos:
+  visto / no visto) con parada temprana; comparación de 10 modelos con 5 particiones y dos
+  máximos posibles; comandos `ranking`, `gusto` y `mezcla`; 3 gráficas y 20 tests nuevos.
+  Extra: modelo mezcla de popularidad y ALS, el que más acierta en lo que gusta
+  (NDCG 0,193 → 0,228), y experimento de cuándo BPR gana a los más populares.
 - [ ] **Día 4 (dom 2026-12-20)** — Arranque en frío y cierre: modelo por contenido (géneros)
   e híbrido para películas y usuarios con pocas notas, demo web para puntuar películas y ver
   cómo cambian las recomendaciones, tests finales, pulido y README completo.

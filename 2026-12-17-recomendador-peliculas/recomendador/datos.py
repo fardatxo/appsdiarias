@@ -83,6 +83,7 @@ class Mundo:
     peliculas: list
     valoraciones: Valoraciones
     esperada: np.ndarray  # nota media esperada real de cada (usuario, película)
+    interes: np.ndarray   # ganas reales de ver cada película (orden ideal de "qué verá")
 
 
 def _nota_esperada(media, ruido):
@@ -113,8 +114,11 @@ def _crear_peliculas(n, rng):
     return peliculas
 
 
-def generar_mundo(n_usuarios=600, n_peliculas=200, semilla=42, ruido=0.7):
-    """Crea películas, usuarios y valoraciones. Misma semilla = mismos datos."""
+def generar_mundo(n_usuarios=600, n_peliculas=200, semilla=42, ruido=0.7, peso_gusto=0.5):
+    """Crea películas, usuarios y valoraciones. Misma semilla = mismos datos.
+
+    `peso_gusto`: cuánto influyen los gustos, frente a la popularidad, en lo que se ve.
+    """
     rng = np.random.default_rng(semilla)
     peliculas = _crear_peliculas(n_peliculas, rng)
 
@@ -138,15 +142,15 @@ def generar_mundo(n_usuarios=600, n_peliculas=200, semilla=42, ruido=0.7):
     # Qué ve cada uno: pocas películas acaparan el público (cola larga) y además
     # tendemos a ver lo que nos gusta. Truco de Gumbel para muestrear sin reemplazo.
     popularidad = -0.8 * np.log(rng.permutation(n_peliculas) + 5.0) + 0.5 * calidad
-    preferencia = popularidad + 0.5 * afinidad + rng.gumbel(size=media.shape)
-    orden = np.argsort(-preferencia, axis=1)
+    interes = popularidad + peso_gusto * afinidad
+    orden = np.argsort(-(interes + rng.gumbel(size=media.shape)), axis=1)
     cuantas = np.clip(rng.lognormal(np.log(28), 0.5, n_usuarios).astype(int),
                       10, n_peliculas // 2)
     usuarios = np.repeat(np.arange(n_usuarios), cuantas)
     vistas = np.concatenate([orden[u, :c] for u, c in enumerate(cuantas)])
     valoraciones = Valoraciones(usuarios, vistas, notas[usuarios, vistas],
                                 n_usuarios, n_peliculas)
-    return Mundo(peliculas, valoraciones, _nota_esperada(media, ruido))
+    return Mundo(peliculas, valoraciones, _nota_esperada(media, ruido), interes)
 
 
 def partir(valoraciones, fraccion=0.2, semilla=0):

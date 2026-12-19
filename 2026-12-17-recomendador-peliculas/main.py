@@ -10,7 +10,9 @@ from recomendador.datos import GENEROS, generar_mundo, partir
 from recomendador.factorizacion import (ALS, MODELOS, SGD, acierto_de_genero,
                                         acierto_en_mapa, cargar, entrenar_con_parada,
                                         proyectar_2d, tsne, unitarios)
+from recomendador.implicito import BPR, Azar, MasPopulares, Mezcla, entrenar_bpr
 from recomendador.metricas import evaluar, rmse
+from recomendador.ranking import evaluar_lista
 from recomendador.vecinos import SIMILITUDES, Vecinos
 
 
@@ -41,6 +43,14 @@ def modelo_para_usar(args, mundo, modo="peliculas"):
         return modelo
     if args.modelo == "vecinos":
         return crear_vecinos(args, modo).entrenar(mundo.valoraciones)
+    if args.modelo == "populares":
+        return MasPopulares().entrenar(mundo.valoraciones)
+    if args.modelo == "bpr":
+        opciones = {} if args.regularizacion is None else {"regularizacion": args.regularizacion}
+        return entrenar_bpr(BPR(args.factores, semilla=args.semilla, **opciones),
+                            mundo.valoraciones)[0]
+    if args.modelo == "mezcla":
+        return Mezcla(args.peso).entrenar(mundo.valoraciones)
     return entrenar_con_parada(crear_factorizacion(args), mundo.valoraciones)[0]
 
 
@@ -152,6 +162,106 @@ def cmd_aprendizaje(args, mundo):
     print(f"\nGráfica: {grafica_aprendizaje(historiales, f'aprendizaje_{args.modelo}.png')}")
 
 
+class _Ideal:
+    """Hace trampas: ordena con los datos ocultos del generador. Marca el máximo posible."""
+
+    def __init__(self, puntuaciones, train):
+        self.puntuaciones, self.M = puntuaciones, train.matriz()[1]
+
+
+def _modelos_para_ranking(train):
+    """Todos los modelos ya entrenados. Se crean en cada semilla, con su propio train."""
+    als = entrenar_con_parada(ALS(), train)[0]
+    return {
+        "Azar": Azar().entrenar(train),
+        "Más populares": MasPopulares().entrenar(train),
+        "Media de la película": MediaPelicula().entrenar(train),
+        "Vecinos: usuarios": Vecinos("usuarios").entrenar(train),
+        "Vecinos: películas": Vecinos("peliculas").entrenar(train),
+        "Factorización: SGD": entrenar_con_parada(SGD(), train)[0],
+        "Factorización: ALS": als,
+        "BPR (lo visto)": entrenar_bpr(BPR(), train)[0],
+        "BPR (lo que gustó)": entrenar_bpr(BPR(nota_minima=4), train)[0],
+        "Mezcla (peso 0,5)": Mezcla(0.5, als).entrenar(train),
+    }
+
+
+def cmd_ranking(args, mundo):
+    if args.semillas < 1:
+        raise ValueError("Hace falta al menos una semilla")
+    medidas = {}
+    for semilla in range(args.semilla, args.semilla + args.semillas):
+        train, test = partir(mundo.valoraciones, 0.2, semilla)
+        modelos = _modelos_para_ranking(train)
+        modelos["(máximo: qué verá)"] = _Ideal(mundo.interes, train)
+        modelos["(máximo: qué le gusta)"] = _Ideal(mundo.esperada, train)
+        for nombre, modelo in modelos.items():
+            medidas.setdefault(nombre, []).append(evaluar_lista(
+                modelo, test, args.k, args.nota_minima, mundo.peliculas, mundo.esperada))
+    columnas = (("precision", "Prec."), ("recall", "Recall"), ("ndcg", "NDCG"),
+                ("auc", "AUC"), ("cobertura", "Cobert."), ("diversidad", "Divers."),
+                ("popularidad", "Popul."), ("nota_real", "Nota"))
+    acierto = "vista" if args.nota_minima <= 1 else f"vista y con nota >= {args.nota_minima}"
+    print(f"Listas de {args.k} · acierto = {acierto} en test · media de {args.semillas} "
+          "particiones\n")
+    print(f"{'Modelo':<24}" + "".join(f"{titulo:>9}" for _, titulo in columnas) + "   ±NDCG")
+    medias = {}
+    for nombre, lista in medidas.items():
+        m = medias[nombre] = {c: float(np.mean([r[c] for r in lista])) for c, _ in columnas}
+        print(f"{nombre:<24}" + "".join(f"{m[c]:>9.3f}" for c, _ in columnas)
+              + f"{np.std([r['ndcg'] for r in lista]):>8.3f}")
+    techo = {"ndcg": medias.pop("(máximo: qué verá)")["ndcg"],
+             "nota_real": medias.pop("(máximo: qué le gusta)")["nota_real"]}
+    if args.k == 10 and args.nota_minima == 1:  # la gráfica del README es de este caso
+        from recomendador.graficas import grafica_ranking
+        print(f"\nGráfica: {grafica_ranking(medias, techo)}")
+
+
+def cmd_mezcla(args, mundo):
+    # El peso se elige con validación, sacada de train. El test no se toca aquí.
+    pesos = [0, 0.25, 0.5, 1, 2, 4, 8]
+    filas = {peso: [] for peso in pesos}
+    for semilla in range(args.semilla, args.semilla + 3):
+        train, _ = partir(mundo.valoraciones, 0.2, semilla)
+        entreno, validacion = partir(train, 0.2, semilla + 1)
+        als = entrenar_con_parada(ALS(), entreno)[0]
+        for peso in pesos:
+            modelo = Mezcla(peso, als).entrenar(entreno)
+            vistas = evaluar_lista(modelo, validacion, esperada=mundo.esperada)
+            gustaron = evaluar_lista(modelo, validacion, nota_minima=4)
+            filas[peso].append((vistas["ndcg"], gustaron["ndcg"], vistas["cobertura"],
+                                vistas["nota_real"]))
+    print("Validación, media de 3 particiones:\n")
+    print(f"{'peso':>5}{'NDCG vistas':>13}{'NDCG gustaron':>15}{'cobertura':>11}{'nota real':>11}")
+    medias = {peso: np.mean(f, axis=0) for peso, f in filas.items()}
+    for peso, (a, b, c, d) in medias.items():
+        print(f"{peso:>5g}{a:>13.3f}{b:>15.3f}{c:>11.2f}{d:>11.2f}")
+    from recomendador.graficas import grafica_mezcla
+    print(f"\nGráfica: {grafica_mezcla(pesos, [m[0] for m in medias.values()], [m[3] for m in medias.values()])}")
+
+
+def cmd_gusto(args, mundo):
+    # Otros mundos con las mismas reglas, pero donde el gusto pesa más o menos al elegir.
+    pesos = [0, 0.5, 1, 2, 4]
+    curvas = {"BPR": [], "Más populares": [], "máximo posible": []}
+    print("NDCG@10 en test según cuánto influye el gusto en lo que se ve:\n")
+    print(f"{'peso':>5}" + "".join(f"{n:>16}" for n in curvas))
+    for peso in pesos:
+        otro = generar_mundo(peso_gusto=peso)
+        valores = []
+        for semilla in range(args.semilla, args.semilla + 3):
+            train, test = partir(otro.valoraciones, 0.2, semilla)
+            modelos = (entrenar_bpr(BPR(), train)[0], MasPopulares().entrenar(train),
+                       _Ideal(otro.interes, train))
+            valores.append([evaluar_lista(m, test)["ndcg"] for m in modelos])
+        medias = np.mean(valores, axis=0)
+        for lista, valor in zip(curvas.values(), medias):
+            lista.append(float(valor))
+        print(f"{peso:>5g}" + "".join(f"{v:>16.3f}" for v in medias))
+    from recomendador.graficas import grafica_gusto
+    print(f"\nGráfica: {grafica_gusto(pesos, curvas)}")
+
+
 def cmd_entrenar(args, mundo):
     modelo, _ = entrenar_con_parada(crear_factorizacion(args), mundo.valoraciones)
     ruta = modelo.guardar(args.salida)
@@ -183,7 +293,9 @@ def cmd_recomendar(args, mundo):
     print(f"Usuario {args.usuario}: {len(vistas)} películas vistas. Algunas favoritas:")
     for i in favoritas:
         print(f"  {modelo.R[args.usuario, i]:.0f}★  {ficha(mundo.peliculas[i])}")
-    print("\nRecomendadas:")
+    solo_orden = isinstance(modelo, (MasPopulares, BPR, Mezcla))
+    print("\nRecomendadas" + (" (el número es una puntuación para ordenar, no estrellas):"
+                              if solo_orden else ":"))
     for i, nota in recomendadas:
         print(f"  {nota:.2f}  #{i:<3d} {ficha(mundo.peliculas[i])}")
         if isinstance(modelo, ALS) or getattr(modelo, "modo", None) == "peliculas":
@@ -247,11 +359,11 @@ def crear_parser():
 
     def opciones_factorizacion(p, modelos=("als", "sgd")):
         p.add_argument("--modelo", choices=modelos, default=modelos[0])
-        p.add_argument("--factores", type=int, default=10, help="rasgos ocultos (SGD y ALS)")
-        p.add_argument("--regularizacion", type=float, help="λ de SGD o ALS")
+        p.add_argument("--factores", type=int, default=10, help="rasgos ocultos")
+        p.add_argument("--regularizacion", type=float, help="λ de la factorización")
 
-    def opciones_uso(p):
-        opciones_factorizacion(p, ("vecinos", "als", "sgd"))
+    def opciones_uso(p, otros=()):
+        opciones_factorizacion(p, ("vecinos", "als", "sgd", *otros))
         p.add_argument("--cargar", metavar="FICHERO.npz",
                        help="usa un modelo creado con 'entrenar'")
 
@@ -264,6 +376,13 @@ def crear_parser():
     p = comando("aprendizaje", cmd_aprendizaje, "curvas de aprendizaje y sobreajuste")
     opciones_factorizacion(p)
     p.add_argument("--vueltas", type=int, default=60)
+    p = comando("ranking", cmd_ranking, "compara la calidad de las listas de cada modelo")
+    p.add_argument("--k", type=int, default=10, help="películas por lista")
+    p.add_argument("--nota-minima", type=int, choices=range(1, 6), default=1,
+                   help="nota desde la que una película de test cuenta como acierto")
+    p.add_argument("--semillas", type=int, default=5, help="particiones que se promedian")
+    comando("mezcla", cmd_mezcla, "popularidad frente a gusto: elegir el peso")
+    comando("gusto", cmd_gusto, "cuándo aprende algo BPR de lo que se ve")
     p = comando("entrenar", cmd_entrenar, "entrena SGD o ALS y guarda el modelo")
     opciones_factorizacion(p)
     p.add_argument("--salida", default="modelos/als.npz", metavar="FICHERO.npz")
@@ -272,12 +391,13 @@ def crear_parser():
     p.add_argument("--usuario", type=int, required=True)
     p.add_argument("--n", type=int, default=5)
     opciones_vecinos(p, modo=True)
-    opciones_uso(p)
+    opciones_uso(p, ("bpr", "mezcla", "populares"))
+    p.add_argument("--peso", type=float, default=0.5, help="peso del gusto en la mezcla")
     p = comando("similares", cmd_similares, "películas parecidas a otra")
     p.add_argument("--pelicula", type=int, required=True)
     p.add_argument("--n", type=int, default=5)
     opciones_vecinos(p)
-    opciones_uso(p)
+    opciones_uso(p, ("bpr",))
     p = comando("nuevo", cmd_nuevo, "recomienda a partir de tus propias notas")
     p.add_argument("--notas", required=True, help="por ejemplo 4:5,14:4,8:1")
     p.add_argument("--n", type=int, default=5)

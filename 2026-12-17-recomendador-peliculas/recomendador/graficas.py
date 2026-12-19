@@ -130,3 +130,51 @@ def grafica_mapa(puntos, peliculas, generos):
         eje.spines[:].set_color("#e0e0e0")
     fig.suptitle("Cada punto es una película; cerca = factores parecidos (t-SNE)", fontsize=11)
     return _guardar(fig, "mapa.png")
+
+
+def grafica_ranking(filas, techo):
+    """Dos paneles con los mismos modelos: acertar lo que verá y acertar lo que le gustará."""
+    nombres = list(filas)[::-1]
+    fig, ejes = _ejes(10.5, 4.2, 2)
+    paneles = (("ndcg", "NDCG@10: ¿acierta lo que verá?", 0, "%.3f"),
+               ("nota_real", "Nota real: ¿le gustará lo recomendado?", 1, "%.2f"))
+    for eje, (clave, titulo, inicio, formato) in zip(ejes, paneles):
+        valores = np.array([filas[n][clave] for n in nombres])
+        eje.grid(False)
+        barras = eje.barh(nombres, valores - inicio, left=inicio, color=AZUL, height=0.6)
+        eje.bar_label(barras, [formato % v for v in valores], color=TEXTO, padding=4)
+        eje.axvline(techo[clave], color=NARANJA, lw=2)
+        eje.set_title(titulo, fontsize=11)
+        eje.set_xlim(inicio, inicio + (max(valores.max(), techo[clave]) - inicio) * 1.15)
+        eje.set_xlabel(f"línea naranja: máximo posible ({formato % techo[clave]})")
+    ejes[1].set_yticklabels([])
+    return _guardar(fig, "ranking.png")
+
+
+def grafica_mezcla(pesos, ndcgs, notas):
+    """El equilibrio entre las dos metas: cada punto es un peso de la mezcla."""
+    fig, eje = _ejes(7.5, 4.2)
+    eje.plot(ndcgs, notas, color=AZUL, lw=2, marker="o", ms=7)
+    for peso, x, y in zip(pesos, ndcgs, notas):
+        eje.annotate(f"{peso:g}", (x, y), xytext=(8, 4), textcoords="offset points",
+                     color=TEXTO)
+    eje.set(title="Mezcla: peso del gusto frente a la popularidad (número junto al punto)",
+            xlabel="NDCG@10 en validación (acierta lo que verá)",
+            ylabel="Nota real de lo recomendado")
+    eje.margins(0.08)
+    return _guardar(fig, "mezcla.png")
+
+
+def grafica_gusto(pesos, curvas):
+    """NDCG según cuánto influye el gusto en lo que se ve. Una línea por modelo."""
+    fig, eje = _ejes(7.5, 4.2)
+    x = np.arange(len(pesos))
+    for (nombre, valores), color, estilo in zip(curvas.items(), (AZUL, NARANJA, GRIS),
+                                                ("-", "-", "--")):
+        eje.plot(x, valores, estilo, color=color, lw=2, marker="o", ms=7, label=nombre)
+    eje.set_xticks(x, [f"{p:g}" for p in pesos])
+    eje.set(title="BPR necesita que lo visto dependa de los gustos",
+            xlabel="Peso del gusto al elegir qué ver (el proyecto usa 0,5)",
+            ylabel="NDCG@10 en test", ylim=(0, None))
+    eje.legend(frameon=False)
+    return _guardar(fig, "gusto.png")
