@@ -50,6 +50,9 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   máximos posibles; comandos `ranking`, `gusto` y `mezcla`; 3 gráficas y 20 tests nuevos.
   Extra: modelo mezcla de popularidad y ALS, el que más acierta en lo que gusta
   (NDCG 0,193 → 0,228), y experimento de cuándo BPR gana a los más populares.
-- [ ] **Día 4 (dom 2026-12-20)** — Arranque en frío y cierre: modelo por contenido (géneros)
-  e híbrido para películas y usuarios con pocas notas, demo web para puntuar películas y ver
-  cómo cambian las recomendaciones, tests finales, pulido y README completo.
+- [x] **Día 4 (dom 2026-12-20)** — Arranque en frío y cierre: modelo por contenido (géneros)
+  e híbrido (ALS cuya regularización tira hacia lo que sugieren los géneros); experimento
+  `frio` con películas y usuarios de 0 a 20 notas; comando `estreno` para películas sin notas;
+  demo web (`web`) para puntuar y ver cómo cambian las recomendaciones, con motivos y perfil
+  de gustos; 32 tests nuevos (118 en total) y README completo. RMSE en test: 0,939 (ALS) →
+  0,887 (híbrido).

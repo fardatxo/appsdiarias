@@ -6,10 +6,11 @@ import sys
 import numpy as np
 
 from recomendador.basicos import MediaGlobal, MediaPelicula, Sesgos
+from recomendador.contenido import Contenido, Hibrido, cargar, crear, rasgos_de_genero
 from recomendador.datos import GENEROS, generar_mundo, partir
-from recomendador.factorizacion import (ALS, MODELOS, SGD, acierto_de_genero,
-                                        acierto_en_mapa, cargar, entrenar_con_parada,
-                                        proyectar_2d, tsne, unitarios)
+from recomendador.factorizacion import (ALS, SGD, acierto_de_genero, acierto_en_mapa,
+                                        entrenar_con_parada, proyectar_2d, tsne, unitarios)
+from recomendador.frio import NIVELES, arranque_en_frio
 from recomendador.implicito import BPR, Azar, MasPopulares, Mezcla, entrenar_bpr
 from recomendador.metricas import evaluar, rmse
 from recomendador.ranking import evaluar_lista
@@ -24,14 +25,16 @@ def crear_vecinos(args, modo=None):
     return Vecinos(modo or args.modo, args.k, args.similitud, args.encogimiento, args.freno)
 
 
-def crear_factorizacion(args, regularizacion=None):
-    """Crea el SGD o ALS pedido; lo que no se indica queda en su valor por defecto."""
-    opciones = {"factores": args.factores, "semilla": args.semilla}
+def crear_factorizacion(args, mundo, regularizacion=None):
+    """Crea el modelo pedido; lo que no se indica queda en su valor por defecto."""
+    opciones = {"semilla": args.semilla}
+    if args.factores is not None:
+        opciones["factores"] = args.factores
     if regularizacion is None:
         regularizacion = args.regularizacion
     if regularizacion is not None:
         opciones["regularizacion"] = regularizacion
-    return MODELOS[args.modelo](**opciones)
+    return crear(args.modelo, rasgos_de_genero(mundo.peliculas), **opciones)
 
 
 def modelo_para_usar(args, mundo, modo="peliculas"):
@@ -47,11 +50,13 @@ def modelo_para_usar(args, mundo, modo="peliculas"):
         return MasPopulares().entrenar(mundo.valoraciones)
     if args.modelo == "bpr":
         opciones = {} if args.regularizacion is None else {"regularizacion": args.regularizacion}
-        return entrenar_bpr(BPR(args.factores, semilla=args.semilla, **opciones),
+        if args.factores is not None:
+            opciones["factores"] = args.factores
+        return entrenar_bpr(BPR(semilla=args.semilla, **opciones),
                             mundo.valoraciones)[0]
     if args.modelo == "mezcla":
         return Mezcla(args.peso).entrenar(mundo.valoraciones)
-    return entrenar_con_parada(crear_factorizacion(args), mundo.valoraciones)[0]
+    return entrenar_con_parada(crear_factorizacion(args, mundo), mundo.valoraciones)[0]
 
 
 def cmd_datos(args, mundo):
@@ -89,6 +94,8 @@ def cmd_evaluar(args, mundo):
         "Vecinos: películas": crear_vecinos(args, "peliculas"),
         "Factorización: SGD": SGD(),
         "Factorización: ALS": ALS(),
+        "Contenido (géneros)": Contenido(rasgos_de_genero(mundo.peliculas)),
+        "Híbrido": Hibrido(rasgos_de_genero(mundo.peliculas)),
     }
     print(f"Train: {len(train)} notas · Test: {len(test)} notas\n")
     print(f"{'Modelo':<24}{'RMSE':>8}{'MAE':>8}")
@@ -149,7 +156,7 @@ def cmd_aprendizaje(args, mundo):
     entreno, validacion = partir(train, 0.2, args.semilla + 1)
     historiales = {}
     floja = {"sgd": 0.01, "als": 1.0}[args.modelo]
-    for modelo in (crear_factorizacion(args, floja), crear_factorizacion(args)):
+    for modelo in (crear_factorizacion(args, mundo, floja), crear_factorizacion(args, mundo)):
         modelo.vueltas = modelo.paciencia = args.vueltas  # sin parar, para ver la curva entera
         h = modelo.entrenar(entreno, validacion).historial
         titulo = f"{args.modelo.upper()} con λ = {modelo.regularizacion:g}"
@@ -262,15 +269,48 @@ def cmd_gusto(args, mundo):
     print(f"\nGráfica: {grafica_gusto(pesos, curvas)}")
 
 
+def cmd_frio(args, mundo):
+    titulos = {"peliculas": "Película nueva", "usuarios": "Usuario nuevo"}
+    paneles = {}
+    for eje, titulo in titulos.items():
+        curvas = arranque_en_frio(mundo, eje, semilla=args.semilla)
+        paneles[titulo] = curvas
+        print(f"{titulo}: RMSE en test según las notas que se conocen\n")
+        print(f"{'notas':<18}" + "".join(f"{n:>8}" for n in NIVELES))
+        for nombre, errores in curvas.items():
+            print(f"{nombre:<18}" + "".join(f"{e:>8.3f}" for e in errores))
+        print()
+    from recomendador.graficas import grafica_frio
+    print(f"Gráfica: {grafica_frio(NIVELES, paneles)}")
+
+
+def cmd_estreno(args, mundo):
+    modelo = entrenar_con_parada(Hibrido(rasgos_de_genero(mundo.peliculas)),
+                                 mundo.valoraciones)[0]
+    generos = [g.strip().lower() for g in args.generos.split(",") if g.strip()]
+    notas = np.clip(modelo.estreno(generos), 1, 5)
+    print(f"Estreno de {', '.join(generos)}, sin ninguna nota todavía.")
+    print(f"Nota media prevista: {notas.mean():.2f}; "
+          f"le pondría un 4 o más el {(notas >= 3.5).mean():.0%} de los usuarios\n")
+    print("A quién avisar primero:")
+    for u in np.argsort(-notas, kind="stable")[:max(args.n, 1)]:
+        print(f"  {notas[u]:.2f}  usuario {u}")
+
+
+def cmd_web(args, mundo):
+    from web.servidor import servir
+    servir(mundo, args.puerto)
+
+
 def cmd_entrenar(args, mundo):
-    modelo, _ = entrenar_con_parada(crear_factorizacion(args), mundo.valoraciones)
+    modelo, _ = entrenar_con_parada(crear_factorizacion(args, mundo), mundo.valoraciones)
     ruta = modelo.guardar(args.salida)
     print(f"{args.modelo.upper()} con {modelo.factores} factores, {modelo.mejor_vuelta} vueltas "
           f"elegidas con validación.\nGuardado en {ruta} ({ruta.stat().st_size / 1024:.0f} KB)")
 
 
 def cmd_mapa(args, mundo):
-    modelo, _ = entrenar_con_parada(crear_factorizacion(args), mundo.valoraciones)
+    modelo, _ = entrenar_con_parada(crear_factorizacion(args, mundo), mundo.valoraciones)
     rasgos = unitarios(modelo.Q)
     pca, varianza = proyectar_2d(rasgos)
     puntos = tsne(rasgos)
@@ -359,11 +399,11 @@ def crear_parser():
 
     def opciones_factorizacion(p, modelos=("als", "sgd")):
         p.add_argument("--modelo", choices=modelos, default=modelos[0])
-        p.add_argument("--factores", type=int, default=10, help="rasgos ocultos")
+        p.add_argument("--factores", type=int, help="rasgos ocultos (10; híbrido, 15)")
         p.add_argument("--regularizacion", type=float, help="λ de la factorización")
 
     def opciones_uso(p, otros=()):
-        opciones_factorizacion(p, ("vecinos", "als", "sgd", *otros))
+        opciones_factorizacion(p, ("vecinos", "als", "sgd", "contenido", "hibrido", *otros))
         p.add_argument("--cargar", metavar="FICHERO.npz",
                        help="usa un modelo creado con 'entrenar'")
 
@@ -383,8 +423,14 @@ def crear_parser():
     p.add_argument("--semillas", type=int, default=5, help="particiones que se promedian")
     comando("mezcla", cmd_mezcla, "popularidad frente a gusto: elegir el peso")
     comando("gusto", cmd_gusto, "cuándo aprende algo BPR de lo que se ve")
-    p = comando("entrenar", cmd_entrenar, "entrena SGD o ALS y guarda el modelo")
-    opciones_factorizacion(p)
+    comando("frio", cmd_frio, "arranque en frío: error con pocas notas (unos dos minutos)")
+    p = comando("estreno", cmd_estreno, "a quién le gustaría una película sin notas")
+    p.add_argument("--generos", required=True, help="por ejemplo fantasia,terror")
+    p.add_argument("--n", type=int, default=5)
+    p = comando("web", cmd_web, "demo web para puntuar películas")
+    p.add_argument("--puerto", type=int, default=8000)
+    p = comando("entrenar", cmd_entrenar, "entrena un modelo y lo guarda")
+    opciones_factorizacion(p, ("als", "sgd", "contenido", "hibrido"))
     p.add_argument("--salida", default="modelos/als.npz", metavar="FICHERO.npz")
     opciones_factorizacion(comando("mapa", cmd_mapa, "mapa 2D de las películas"))
     p = comando("recomendar", cmd_recomendar, "recomendaciones para un usuario")

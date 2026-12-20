@@ -1,10 +1,12 @@
 # recomendador-peliculas 🎬
 
-> 🚧 Proyecto en curso: día 3 de 4. Plan e hitos en [PLAN.md](PLAN.md).
+> ✅ Proyecto terminado en 4 días. Plan e hitos en [PLAN.md](PLAN.md).
 
 Sistema de recomendación **desde cero** con numpy: aprende de las notas que unos usuarios
 han puesto a unas películas, predice las que faltan y recomienda las mejores, explicando por
 qué. Las películas y los usuarios son inventados.
+
+![Demo web](graficas/demo.png)
 
 Tecnologías: Python 3, numpy, matplotlib y pytest.
 
@@ -34,6 +36,7 @@ Los modelos van de menos a más:
      atender a un usuario nuevo sin reentrenar.
 4. **Factorización de matrices**: el modelo descubre solo unos rasgos ocultos (ver abajo).
 5. **BPR** y **mezcla**: no predicen notas, ordenan películas (ver "La lista, no la nota").
+6. **Contenido** e **híbrido**: los únicos que miran los géneros (ver "Arranque en frío").
 
 **¿Qué es parecerse?** Se comparan solo las películas en común, con una de estas medidas:
 coseno, correlación de Pearson o coseno sobre *residuos* (lo que queda al quitar los sesgos,
@@ -55,8 +58,10 @@ Test: el 20 % de las notas de cada usuario (3795), que el modelo no ve al entren
 | Sesgos | 1,017 | 0,822 |
 | Vecinos entre usuarios (k=20) | 0,981 | 0,790 |
 | Vecinos entre películas (k=20) | 0,973 | 0,780 |
-| Factorización con SGD (10 factores) | 0,940 | **0,754** |
-| **Factorización con ALS (10 factores)** | **0,939** | 0,757 |
+| Factorización con SGD (10 factores) | 0,940 | 0,754 |
+| Factorización con ALS (10 factores) | 0,939 | 0,757 |
+| Contenido (solo géneros) | 0,932 | 0,743 |
+| **Híbrido (15 factores + géneros)** | **0,887** | **0,709** |
 | *Mejor RMSE posible* | *0,667* | |
 
 ![Comparación de modelos](graficas/modelos.png)
@@ -68,7 +73,7 @@ Test: el 20 % de las notas de cada usuario (3795), que el modelo no ve al entren
 
 Con otras particiones (`evaluar --semilla 1` a `4`) la factorización también gana siempre a
 los vecinos, por entre 0,02 y 0,03. SGD y ALS quedan empatados, como cabía esperar:
-minimizan casi lo mismo. Aún queda distancia hasta 0,667 porque hay unas 25 notas de train
+minimizan casi lo mismo. El híbrido es el mejor en las cinco (entre 0,867 y 0,897). Aún queda distancia hasta 0,667 porque hay unas 25 notas de train
 por usuario, y con eso no se pueden afinar del todo sus gustos.
 
 El número de vecinos se elige con una parte de *validación* sacada de train, nunca con el
@@ -195,6 +200,62 @@ El peso es una decisión de negocio, no solo técnica:
 
 ![Equilibrio entre acertar y gustar](graficas/mezcla.png)
 
+(Las tablas de esta sección son anteriores al híbrido: solo comparan los modelos que no miran
+los géneros.)
+
+## Arranque en frío
+
+El filtrado colaborativo tiene un punto ciego: de una película recién estrenada no hay notas,
+así que no puede decir nada personal. Pero sus **géneros** se conocen desde el primer día. En
+`contenido.py` hay dos modelos que los usan:
+
+- **Contenido**: los rasgos de cada película *son* sus géneros y solo se aprende cuánto le
+  gusta cada uno a cada usuario. Es fácil de entender, pero casi no distingue dos películas con
+  los mismos géneros.
+- **Híbrido**: es ALS con un cambio pequeño. La regularización normal empuja los rasgos de
+  cada película hacia 0; aquí los empuja hacia lo que se espera *de una película con esos
+  géneros* (`géneros · W`, y W también se aprende). Sin notas mandan los géneros y, según
+  llegan notas, mandan ellas. Nadie tiene que decidir cuándo cambiar de un modelo a otro.
+
+`frio` lo mide: por grupos, a cada película se le dejan solo 0, 1, 2... 20 notas en train y se
+predicen siempre las mismas notas de test. Después, lo mismo con los usuarios.
+
+| RMSE según las notas conocidas | 0 | 1 | 2 | 5 | 10 | 20 |
+|---|---|---|---|---|---|---|
+| **Película nueva** · Sesgos | 1,075 | 1,072 | 1,059 | 1,042 | 1,026 | 1,016 |
+| ALS | 1,075 | 1,069 | 1,055 | 1,035 | 1,011 | 0,989 |
+| Contenido | **1,001** | **0,996** | **0,980** | 0,962 | 0,944 | 0,933 |
+| Híbrido | 1,008 | 0,999 | 0,983 | **0,960** | **0,938** | **0,919** |
+| **Usuario nuevo** · Sesgos | **1,079** | 1,067 | 1,058 | 1,029 | 1,010 | 1,000 |
+| ALS | 1,080 | 1,065 | 1,054 | 1,017 | 0,979 | 0,941 |
+| Contenido | **1,079** | **1,064** | **1,049** | 1,009 | 0,974 | 0,939 |
+| Híbrido | 1,084 | 1,066 | **1,049** | **1,004** | **0,959** | **0,908** |
+
+![Arranque en frío](graficas/frio.png)
+
+- **Película nueva**: los géneros ayudan desde el principio. El híbrido sin ninguna nota
+  (1,008) acierta como ALS con unas 10 (1,011).
+- **Usuario nuevo**: con 0 notas todos empatan, porque saber los géneros de las películas no
+  dice nada de una persona desconocida. Por eso las plataformas te piden elegir unos títulos al
+  registrarte, y por eso la demo empieza enseñando lo más visto.
+- **Ojo**: estos datos favorecen a los géneros, porque el generador los usa para crear los
+  gustos. Con datos reales, donde las etiquetas son más pobres, la ventaja sería
+  probablemente menor.
+
+`estreno --generos fantasia,terror` usa el híbrido para una película que aún no existe: qué nota
+media tendría y a qué usuarios avisar primero.
+
+## Demo web
+
+```bash
+python main.py web        # http://localhost:8000
+```
+
+Puntúa películas y la lista cambia al momento: cuánto sube o baja cada una, por qué sale y qué
+géneros cree el modelo que te gustan. Se puede cambiar entre híbrido, ALS y contenido para
+comparar. Los modelos se entrenan una vez al arrancar; tu vector de gustos se calcula en cada
+petición sin reentrenar nada (*fold-in*). Tus notas se guardan solo en tu navegador.
+
 ## Cómo ejecutarlo
 
 ```bash
@@ -214,11 +275,15 @@ python main.py recomendar --usuario 7              # con explicación
 python main.py recomendar --usuario 7 --modo usuarios --k 40
 python main.py similares --pelicula 4
 python main.py nuevo --notas 4:5,14:5,24:4,8:1,18:1   # ¡tus propias notas!
-python main.py recomendar --usuario 7 --modelo als      # también en similares y nuevo
+python main.py recomendar --usuario 7 --modelo hibrido  # o als, sgd, contenido; también en similares y nuevo
 python main.py recomendar --usuario 7 --modelo mezcla --peso 1   # o bpr, o populares
 python main.py entrenar --salida modelos/als.npz   # guardar el modelo...
 python main.py recomendar --usuario 7 --cargar modelos/als.npz   # ...y usarlo
-python -m pytest -q                                # 86 tests
+python main.py entrenar --modelo hibrido --salida modelos/h.npz   # o sgd, o contenido
+python main.py frio                                # arranque en frío (unos dos minutos)
+python main.py estreno --generos fantasia,terror   # película sin ninguna nota
+python main.py web --puerto 8000                   # demo web
+python -m pytest -q                                # 118 tests (menos de un minuto)
 ```
 
 Ejemplo de `nuevo` (con vecinos) para alguien a quien le gusta la fantasía y no el terror:
@@ -243,9 +308,27 @@ recomendador/
   metricas.py            RMSE y MAE
   basicos.py             clase común, medias y sesgos
   vecinos.py             similitudes y k-NN entre usuarios o películas
-  factorizacion.py       SGD, ALS, parada temprana, guardar/cargar, PCA y t-SNE
+  factorizacion.py       SGD, ALS, parada temprana, usuario nuevo, PCA y t-SNE
+  contenido.py           modelo por géneros, híbrido y cargar modelos guardados
+  frio.py                experimento de arranque en frío
   implicito.py           más populares, BPR y mezcla
   ranking.py             precisión, recall, NDCG, AUC, cobertura, diversidad...
   graficas.py            PNG con matplotlib
-tests/                   86 tests
+web/
+  servidor.py            API y servidor con http.server
+  index.html             la página (sin librerías)
+tests/                   118 tests
 ```
+
+## Qué se aprende
+
+1. **Filtrado colaborativo**: predecir gustos solo a partir de qué notas coinciden, con vecinos
+   o con **factores latentes** que el modelo descubre solo (y que resultan ser los géneros).
+2. **Dos formas de optimizar lo mismo**: SGD (pasos pequeños) y ALS (soluciones exactas por
+   turnos), y cómo la regularización y la parada temprana frenan el sobreajuste.
+3. **La métrica decide quién gana**: acertar la nota (RMSE) y hacer una buena lista (NDCG,
+   cobertura) son objetivos distintos, y los datos tienen sesgo de popularidad.
+4. **Arranque en frío**: cuando no hay notas hace falta otra información, y la regularización
+   sirve para introducirla: en vez de "cerca de 0", "cerca de lo que es normal en su género".
+5. **De modelo a producto**: explicar cada recomendación, atender a alguien nuevo sin
+   reentrenar y servirlo todo con una API pequeña.

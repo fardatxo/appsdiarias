@@ -9,7 +9,7 @@ notas conocidas. El error que se minimiza es
     J = Σ (nota - predicción)² + λ (Σ|p|² + Σ|q|²) + λ_sesgo (Σb_u² + Σb_i²)
 
 y aquí hay dos formas de hacerlo: SGD (muchos pasos pequeños) y ALS (soluciones exactas
-alternas).
+alternas). Los modelos que además usan los géneros están en `contenido.py`.
 """
 
 from pathlib import Path
@@ -17,16 +17,14 @@ from pathlib import Path
 import numpy as np
 
 from .basicos import Recomendador, mejores_no_vistas
-from .datos import NOTA_MAX, NOTA_MIN, Valoraciones, partir
+from .datos import NOTA_MAX, NOTA_MIN, partir
 from .metricas import evaluar
-
-_PARAMETROS = ("mu", "b_usuario", "b_pelicula", "P", "Q")
-
 
 class Factorizacion(Recomendador):
     """Parte común. Cada subclase implementa `_vuelta()`: un repaso a todas las notas."""
 
     tipo = None
+    parametros = ("mu", "b_usuario", "b_pelicula", "P", "Q")  # lo que se aprende y se guarda
 
     def __init__(self, factores, regularizacion, reg_sesgo, vueltas, paciencia, semilla):
         if factores < 1:
@@ -47,8 +45,7 @@ class Factorizacion(Recomendador):
         self._validacion = validacion
         return super().entrenar(valoraciones)
 
-    def _ajustar(self):
-        self.rng = np.random.default_rng(self.semilla)
+    def _inicializar(self):
         n_usuarios, n_peliculas = self.R.shape
         self.mu = float(self.train.notas.mean())
         self.b_usuario = np.zeros(n_usuarios)
@@ -56,6 +53,10 @@ class Factorizacion(Recomendador):
         # Empezar en 0 no sirve: con P = Q = 0 el gradiente es 0 y no se aprende nada.
         self.P = self.rng.normal(0, 0.1, (n_usuarios, self.factores))
         self.Q = self.rng.normal(0, 0.1, (n_peliculas, self.factores))
+
+    def _ajustar(self):
+        self.rng = np.random.default_rng(self.semilla)
+        self._inicializar()
         self.historial = {"train": [], "validacion": []}
         self.mejor_vuelta, mejor, guardados = self.vueltas, np.inf, None
         for vuelta in range(1, self.vueltas + 1):
@@ -68,11 +69,11 @@ class Factorizacion(Recomendador):
             self.historial["validacion"].append(error)
             if error < mejor:
                 mejor, self.mejor_vuelta = error, vuelta
-                guardados = [np.copy(getattr(self, p)) for p in _PARAMETROS]
+                guardados = [np.copy(getattr(self, p)) for p in self.parametros]
             elif vuelta - self.mejor_vuelta >= self.paciencia:
                 break
         if guardados is not None:
-            for nombre, valor in zip(_PARAMETROS, guardados):
+            for nombre, valor in zip(self.parametros, guardados):
                 setattr(self, nombre, valor)
             self.mu = float(self.mu)
 
@@ -111,8 +112,8 @@ class Factorizacion(Recomendador):
         castigo = np.diag([self.reg_sesgo] + [self.regularizacion] * self.Q.shape[1])
         return np.linalg.solve(X.T @ X + castigo, X.T)
 
-    def recomendar_nuevo(self, notas, n=10):
-        """Recomienda a alguien de fuera del train a partir de {id película: nota}.
+    def _usuario_nuevo(self, notas):
+        """Gustos de alguien de fuera del train: (vistas, W, residuos), ver `_pesos`.
 
         Solo se calcula SU vector; los de las películas no se tocan ("fold-in").
         """
@@ -125,11 +126,28 @@ class Factorizacion(Recomendador):
                 raise ValueError(f"Las notas van de {NOTA_MIN} a {NOTA_MAX}")
         vistas = np.array(list(notas))
         valores = np.array(list(notas.values()), dtype=float)
-        solucion = self._pesos(vistas) @ (valores - self.mu - self.b_pelicula[vistas])
-        total = self.mu + self.b_pelicula + solucion[0] + self.Q @ solucion[1:]
+        return vistas, self._pesos(vistas), valores - self.mu - self.b_pelicula[vistas]
+
+    def puntuar_nuevo(self, notas):
+        """Nota prevista (sin recortar) de todo el catálogo a partir de {id película: nota}."""
+        _, W, residuos = self._usuario_nuevo(notas)
+        solucion = W @ residuos
+        return self.mu + self.b_pelicula + solucion[0] + self.Q @ solucion[1:]
+
+    def recomendar_nuevo(self, notas, n=10):
+        """Las n mejores que no ha puntuado: lista de (id, nota)."""
+        total = self.puntuar_nuevo(notas)
         mascara = np.zeros(len(self.Q), dtype=bool)
-        mascara[vistas] = True
+        mascara[list(notas)] = True
         return mejores_no_vistas(total, mascara, n)
+
+    def explicar_nuevo(self, notas, pelicula, n=2):
+        """Sus notas que más suben esa película: lista de (id, nota, aportación)."""
+        vistas, W, residuos = self._usuario_nuevo(notas)
+        aporta = (np.concatenate([[1.0], self.Q[pelicula]]) @ W) * residuos
+        orden = np.argsort(-aporta, kind="stable")[:n]
+        return [(int(vistas[j]), float(notas[int(vistas[j])]), float(aporta[j]))
+                for j in orden if aporta[j] > 0]
 
     # --- Guardar y cargar ---
 
@@ -145,7 +163,7 @@ class Factorizacion(Recomendador):
             usuarios=self.train.usuarios.astype(np.int32),
             peliculas=self.train.peliculas.astype(np.int32),
             notas=self.train.notas.astype(np.float32),
-            **{p: getattr(self, p) for p in _PARAMETROS})
+            **{p: getattr(self, p) for p in self.parametros})
         return ruta
 
 
@@ -205,15 +223,22 @@ class ALS(Factorizacion):
                  paciencia=10, semilla=0):
         super().__init__(factores, regularizacion, reg_sesgo, vueltas, paciencia, semilla)
 
-    def _resolver(self, objetivo, M, otros):
-        """Resuelve de golpe una regresión ridge por fila; devuelve (sesgos, vectores)."""
+    def _resolver(self, objetivo, M, otros, centro=None):
+        """Resuelve de golpe una regresión ridge por fila; devuelve (sesgos, vectores).
+
+        El castigo empuja cada solución hacia 0 o, si se da, hacia su fila de `centro`.
+        """
         X = np.column_stack([np.ones(len(otros)), otros])
         f = X.shape[1]
         # A[fila] = Σ x xᵀ de las notas de esa fila + castigo
         productos = (X[:, :, None] * X[:, None, :]).reshape(len(X), f * f)
         A = (M.astype(float) @ productos).reshape(-1, f, f)
         A += np.diag([self.reg_sesgo] + [self.regularizacion] * (f - 1))
+        if centro is not None:  # se busca solo la diferencia respecto al centro
+            objetivo = objetivo - centro @ X.T
         solucion = np.linalg.solve(A, ((objetivo * M) @ X)[:, :, None])[:, :, 0]
+        if centro is not None:
+            solucion = solucion + centro
         return solucion[:, 0], solucion[:, 1:]
 
     def _vuelta(self):
@@ -245,9 +270,6 @@ class ALS(Factorizacion):
                 for j in orden[:n]]
 
 
-MODELOS = {"sgd": SGD, "als": ALS}
-
-
 def entrenar_con_parada(modelo, train, semilla=1):
     """Elige el número de vueltas con validación y reentrena con TODO el train.
 
@@ -263,29 +285,6 @@ def entrenar_con_parada(modelo, train, semilla=1):
     finally:
         modelo.vueltas = maximo
     return modelo, historial
-
-
-def cargar(ruta):
-    """Recupera un modelo guardado con `guardar`, listo para predecir y recomendar."""
-    ruta = Path(ruta)
-    if not ruta.is_file():
-        raise ValueError(f"No existe el modelo {ruta}. Créalo con: python main.py entrenar")
-    try:
-        with np.load(ruta, allow_pickle=False) as datos:
-            d = {clave: datos[clave] for clave in datos.files}
-        modelo = MODELOS[str(d["tipo"])](
-            d["P"].shape[1], float(d["regularizacion"]), float(d["reg_sesgo"]),
-            int(d["vueltas"]))
-        for p in _PARAMETROS:
-            setattr(modelo, p, d[p])
-        modelo.mu = float(modelo.mu)
-        modelo.train = Valoraciones(d["usuarios"], d["peliculas"], d["notas"].astype(float),
-                                    len(d["P"]), len(d["Q"]))
-    except (KeyError, OSError, ValueError, EOFError) as error:
-        raise ValueError(f"{ruta} no es un modelo válido ({error})") from None
-    modelo.R, modelo.M = modelo.train.matriz()
-    modelo.puntuaciones = modelo._puntuar()
-    return modelo
 
 
 # --- Entender los factores ---

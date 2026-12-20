@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recomendador de películas</title>
+<style>
+  :root { --fondo: #f5f6f8; --panel: #fff; --texto: #1c2430; --suave: #5f6b7a; --borde: #dde1e7;
+          --acento: #1d63b8; --estrella: #c77700; --sube: #1a7a52; --baja: #b3421b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--fondo); color: var(--texto); }
+  header { padding: 18px 16px 0; max-width: 1180px; margin: auto; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  header p { margin: 0; color: var(--suave); }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px;
+         max-width: 1180px; margin: auto; align-items: start; }
+  section { background: var(--panel); border: 1px solid var(--borde); border-radius: 10px;
+            padding: 14px; min-width: 0; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  .fila { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+  input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--borde);
+                          border-radius: 6px; background: #fff; color: inherit; }
+  input[type=search] { flex: 1 1 160px; min-width: 0; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
+  ul, ol { list-style: none; margin: 0; padding: 0; }
+  #catalogo { max-height: 70vh; overflow-y: auto; }
+  li { display: flex; gap: 10px; align-items: center; padding: 8px 2px;
+       border-top: 1px solid var(--borde); }
+  .titulo { flex: 1; min-width: 0; }
+  small { color: var(--suave); display: block; }
+  .estrellas { white-space: nowrap; }
+  .estrellas button { border: 0; background: none; padding: 2px 3px; font-size: 1.3rem;
+                      line-height: 1; color: #b9c0ca; }
+  .estrellas button.llena { color: var(--estrella); }
+  .puesto { width: 1.6em; text-align: right; color: var(--suave); }
+  .nota { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .cambio { width: 3.4em; text-align: right; font-size: .85rem; color: var(--suave); }
+  .cambio.sube { color: var(--sube); } .cambio.baja { color: var(--baja); }
+  .barra { display: grid; grid-template-columns: 5.5em 1fr 3.2em; gap: 8px; align-items: center;
+           font-size: .9rem; }
+  .pista { position: relative; height: 12px; margin: 5px 0;
+           background: linear-gradient(90deg, transparent calc(50% - .5px), #9aa3af 0 calc(50% + .5px), transparent 0); }
+  .pista i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+  .barra span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  #error { color: var(--baja); }
+  #error:empty { display: none; }
+  #perfil { margin-top: 18px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } #catalogo { max-height: 50vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Recomendador de películas</h1>
+  <p>Puntúa unas cuantas y mira cómo cambia la lista. Las películas son inventadas.</p>
+</header>
+<main>
+  <section>
+    <h2>Puntúa (<span id="cuantas">0</span>)</h2>
+    <div class="fila">
+      <input type="search" id="buscar" placeholder="Título o año" aria-label="Buscar película">
+      <select id="genero" aria-label="Género"><option value="">Todos los géneros</option></select>
+      <select id="ver" aria-label="Qué mostrar"><option value="">Todas</option><option value="mias">Mis notas</option></select>
+      <button id="borrar">Borrar notas</button>
+    </div>
+    <ul id="catalogo"></ul>
+  </section>
+  <section>
+    <h2 id="cabecera">Recomendadas</h2>
+    <div class="fila">
+      <label for="modelo">Modelo</label>
+      <select id="modelo">
+        <option value="hibrido">Híbrido (notas y géneros)</option>
+        <option value="als">ALS (solo notas)</option>
+        <option value="contenido">Contenido (solo géneros)</option>
+      </select>
+    </div>
+    <p id="error" role="alert"></p>
+    <ol id="lista" aria-live="polite"></ol>
+    <div id="perfil" hidden>
+      <h2>Lo que cree que te gusta</h2>
+      <div id="barras"></div>
+      <small>Estrellas que suma o resta cada género, según el modelo de contenido.</small>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const CLAVE = "recomendador-notas";
+let peliculas = [], porId = new Map(), notas = leer(), anterior = new Map(), peticion = 0;
+
+// localStorage puede fallar (modo privado) o traer datos viejos: entonces se empieza de cero.
+function leer() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CLAVE)) || {};
+    return Object.fromEntries(Object.entries(d).filter(([, n]) => [1, 2, 3, 4, 5].includes(n)));
+  } catch { return {}; }
+}
+function guardar() { try { localStorage.setItem(CLAVE, JSON.stringify(notas)); } catch {} }
+
+// Crea un elemento; el texto va siempre por textContent, nunca como HTML.
+function el(etiqueta, clase, ...hijos) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  e.append(...hijos);
+  return e;
+}
+const ficha = p => el("div", "titulo", p.titulo, el("small", "", `${p.anio} · ${p.generos.join(", ")}`));
+
+function estrellas(p) {
+  const caja = el("div", "estrellas");
+  const pintar = () => [...caja.children].forEach((b, i) => {
+    b.classList.toggle("llena", i < (notas[p.id] || 0));
+    b.setAttribute("aria-pressed", notas[p.id] === i + 1);
+  });
+  for (let n = 1; n <= 5; n++) {
+    const b = el("button", "", "★");
+    b.setAttribute("aria-label", `${n} de 5 a ${p.titulo}`);
+    b.onclick = () => {
+      if (notas[p.id] === n) delete notas[p.id]; else notas[p.id] = n;  // repetir = quitar
+      guardar(); pintar(); recomendar();
+    };
+    caja.append(b);
+  }
+  pintar();
+  return caja;
+}
+
+function pintarCatalogo() {
+  const texto = $("buscar").value.trim().toLowerCase(), genero = $("genero").value;
+  const visibles = peliculas.filter(p => `${p.titulo} ${p.anio}`.toLowerCase().includes(texto)
+    && (!genero || p.generos.includes(genero)) && (!$("ver").value || notas[p.id]));
+  $("catalogo").replaceChildren(...visibles.map(p => el("li", "", ficha(p), estrellas(p))));
+  if (!visibles.length) $("catalogo").append(el("li", "", "Ninguna película coincide."));
+}
+
+function cambio(id, puesto) {
+  if (!anterior.size) return el("span", "cambio");
+  if (!anterior.has(id)) return el("span", "cambio sube", "nueva");
+  const d = anterior.get(id) - puesto;
+  return d ? el("span", `cambio ${d > 0 ? "sube" : "baja"}`, `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}`)
+           : el("span", "cambio", "=");
+}
+
+function pintarPerfil(perfil) {
+  const pares = Object.entries(perfil).sort((a, b) => b[1] - a[1]);
+  $("perfil").hidden = !pares.length;
+  const tope = Math.max(0.5, ...pares.map(([, x]) => Math.abs(x)));
+  $("barras").replaceChildren(...pares.map(([g, x]) => {
+    const i = el("i"), ancho = Math.abs(x) / tope * 50;
+    i.style.cssText = `width:${ancho}%;left:${x < 0 ? 50 - ancho : 50}%;background:var(--${x < 0 ? "baja" : "acento"})`;
+    return el("div", "barra", el("span", "", g), el("div", "pista", i),
+              el("span", "", (x > 0 ? "+" : "") + x.toFixed(2)));
+  }));
+}
+
+async function recomendar() {
+  $("cuantas").textContent = Object.keys(notas).length;
+  const yo = ++peticion;  // si se pulsa deprisa, solo cuenta la última respuesta
+  try {
+    const r = await fetch("/api/recomendar", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({notas, modelo: $("modelo").value})});
+    const d = await r.json();
+    if (yo !== peticion) return;
+    if (!r.ok) throw new Error(d.error);
+    $("error").textContent = "";
+    $("cabecera").textContent = d.personal ? "Recomendadas para ti" : "Lo más visto (aún no hay notas tuyas)";
+    $("lista").replaceChildren(...d.lista.map((x, k) => {
+      const caja = ficha(porId.get(x.id));
+      if (x.motivos.length) caja.append(el("small", "", "Porque te gustó " +
+        x.motivos.map(j => porId.get(j).titulo).join(" y ")));
+      return el("li", "", el("span", "puesto", `${k + 1}`), caja, cambio(x.id, k),
+                el("span", "nota", x.nota === null ? "" : `${x.nota.toFixed(2)} ★`));
+    }));
+    anterior = new Map(d.lista.map((x, k) => [x.id, k]));
+    pintarPerfil(d.perfil);
+  } catch (e) {
+    if (yo === peticion) $("error").textContent = `No se pudo recomendar: ${e.message}`;
+  }
+}
+
+$("buscar").oninput = $("genero").onchange = $("ver").onchange = pintarCatalogo;
+$("modelo").onchange = recomendar;
+$("borrar").onclick = () => { notas = {}; guardar(); pintarCatalogo(); recomendar(); };
+
+(async () => {
+  try {
+    peliculas = await (await fetch("/api/peliculas")).json();
+  } catch { $("error").textContent = "No se pudo cargar el catálogo. ¿Sigue el servidor en marcha?"; return; }
+  porId = new Map(peliculas.map(p => [p.id, p]));
+  notas = Object.fromEntries(Object.entries(notas).filter(([id]) => porId.has(+id)));
+  $("genero").append(...[...new Set(peliculas.flatMap(p => p.generos))].sort().map(g => el("option", "", g)));
+  pintarCatalogo();
+  recomendar();
+})();
+</script>
+</body>
+</html>

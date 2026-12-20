@@ -10,9 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import main
 from recomendador.basicos import Sesgos
+from recomendador.contenido import cargar
 from recomendador.datos import Valoraciones, generar_mundo, partir
 from recomendador.factorizacion import (ALS, SGD, _afinidades, acierto_de_genero,
-                                        acierto_en_mapa, cargar, entrenar_con_parada,
+                                        acierto_en_mapa, entrenar_con_parada,
                                         proyectar_2d, tsne, unitarios)
 from recomendador.metricas import evaluar
 from recomendador.vecinos import Vecinos

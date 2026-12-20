@@ -8,7 +8,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-AZUL, NARANJA, GRIS, TEXTO = "#257de0", "#f47230", "#9c9c9c", "#191919"
+AZUL, NARANJA, VERDE = "#257de0", "#f47230", "#1a8f63"
+GRIS, TEXTO = "#9c9c9c", "#191919"
 CARPETA = Path(__file__).resolve().parent.parent / "graficas"
 
 
@@ -178,3 +179,23 @@ def grafica_gusto(pesos, curvas):
             ylabel="NDCG@10 en test", ylim=(0, None))
     eje.legend(frameon=False)
     return _guardar(fig, "gusto.png")
+
+
+def grafica_frio(niveles, paneles):
+    """RMSE según cuántas notas se conocen. `paneles`: {título: {modelo: errores}}."""
+    fig, ejes = _ejes(10.5, 4.2, len(paneles))
+    colores = {"Sesgos": (GRIS, "--"), "ALS": (AZUL, "-"), "Contenido": (NARANJA, "-"),
+               "Híbrido": (VERDE, "-")}
+    x = np.arange(len(niveles))
+    for eje, (titulo, curvas) in zip(ejes, paneles.items()):
+        for nombre, errores in curvas.items():
+            if nombre in colores:
+                color, estilo = colores[nombre]
+                eje.plot(x, errores, estilo, color=color, lw=2, marker="o", ms=6, label=nombre)
+        eje.set_xticks(x, [str(n) for n in niveles])
+        eje.set_title(titulo, fontsize=11)
+    ejes[0].sharey(ejes[1])
+    ejes[0].set(xlabel="Notas que ha recibido la película", ylabel="RMSE en test")
+    ejes[1].set(xlabel="Notas que ha puesto el usuario")
+    ejes[1].legend(frameon=False)
+    return _guardar(fig, "frio.png")
