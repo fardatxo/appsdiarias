@@ -1,0 +1,36 @@
+# PLAN — reservas-pistas
+
+## Descripción
+
+Aplicación web para **reservar las pistas de un polideportivo** (pádel, tenis, fútbol sala,
+bádminton) en PHP puro con SQLite. Los socios crean su cuenta, ven la agenda de cada día,
+reservan un hueco y lo cancelan si no pueden ir; la persona que lleva el polideportivo
+gestiona las pistas y ve quién viene.
+
+Subida de nivel respecto al tablero Kanban, el anterior proyecto en PHP: aquí hay **usuarios**
+(contraseñas, sesiones, permisos), **tiempo** (horarios, solapes, plazos) y **concurrencia**
+(dos personas que pulsan "Reservar" a la vez).
+
+Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
+
+## Tecnologías
+
+- PHP 8.1 o superior, sin frameworks ni Composer
+- SQLite con PDO: transacciones, triggers y migraciones
+- HTML y CSS sin JavaScript
+- Tests con un mini runner propio (sin PHPUnit)
+
+## Hitos
+
+- [x] **Día 1 (lun 2026-12-21)** — Base que ya funciona: esquema con migraciones, registro y
+  entrada (hash bcrypt, sesión renovada, bloqueo tras 5 fallos), agenda diaria en cuadrícula
+  con filtro por deporte, reservar 1 o 2 turnos con todas las reglas, mis reservas, cancelar,
+  transacción inmediata + trigger contra solapes, datos de demo y 45 tests (uno lanza 8
+  procesos a la vez contra el mismo turno).
+- [ ] **Día 2 (mar 2026-12-22)** — Administración: script para crear un administrador, permisos
+  por rol, crear/editar/desactivar pistas, cierres (mantenimiento, festivos) que bloquean
+  huecos, agenda con el nombre de cada socio, cancelar cualquier reserva con motivo, y
+  reservas semanales fijas (p. ej. una escuela) que avisan de los días en conflicto.
+- [ ] **Día 3 (mié 2026-12-23)** — Lista de espera con asignación automática al cancelar,
+  exportar una reserva al calendario (`.ics`), estadísticas de ocupación e ingresos por pista
+  y franja, exportar a CSV, pulido, más tests y README final.
