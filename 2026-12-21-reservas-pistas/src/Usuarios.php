@@ -77,6 +77,20 @@ final class Usuarios
         return $usuario;
     }
 
+    /** Convierte a alguien en administrador (o lo devuelve a socio). */
+    public function cambiarRol(int $id, string $rol): void
+    {
+        if (!in_array($rol, ['socio', 'admin'], true)) {
+            throw new \InvalidArgumentException("Rol desconocido: $rol");
+        }
+        $this->pdo->prepare('UPDATE usuarios SET rol = ? WHERE id = ?')->execute([$rol, $id]);
+    }
+
+    public static function esAdmin(?array $usuario): bool
+    {
+        return ($usuario['rol'] ?? null) === 'admin';
+    }
+
     public function buscar(int $id): ?array
     {
         $consulta = $this->pdo->prepare('SELECT * FROM usuarios WHERE id = ?');

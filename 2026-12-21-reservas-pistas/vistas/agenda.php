@@ -5,6 +5,15 @@ use Reservas\Vista;
 // Enlace a la agenda conservando el otro filtro
 $enlace = fn (string $f, string $d): string => Vista::e('/?' . http_build_query(array_filter(['fecha' => $f, 'deporte' => $d])));
 $etiquetas = ['mia' => 'Tu reserva', 'ocupada' => 'Ocupada', 'pasada' => '', 'cerrada' => ''];
+// Texto de cada celda que no es un hueco libre. El nombre del socio solo lo ve la administración.
+$textoCelda = function (array $tramo) use ($etiquetas, $verNombres): string {
+    return match ($tramo['estado']) {
+        'bloqueada' => 'Cerrada: ' . $tramo['reserva']['motivo_cierre'],
+        'fija' => $tramo['reserva']['fija'],
+        'ocupada', 'mia' => $verNombres ? $tramo['reserva']['socio'] : $etiquetas[$tramo['estado']],
+        default => $etiquetas[$tramo['estado']],
+    };
+};
 ?>
 <h1><?= Vista::e(ucfirst(Hora::fechaLarga($fecha))) ?></h1>
 
@@ -25,7 +34,7 @@ $etiquetas = ['mia' => 'Tu reserva', 'ocupada' => 'Ocupada', 'pasada' => '', 'ce
 </p>
 
 <div class="desplaza" tabindex="0" role="region" aria-label="Horario de las pistas">
-<table class="agenda">
+<table class="agenda<?= count($pistas) <= 2 ? ' pocas' : '' ?>">
   <thead>
     <tr>
       <th scope="col">Hora</th>
@@ -45,8 +54,8 @@ $etiquetas = ['mia' => 'Tu reserva', 'ocupada' => 'Ocupada', 'pasada' => '', 'ce
               <?php if ($tramo['estado'] === 'libre'): ?>
                 <a href="<?= Vista::e('/reservar?' . http_build_query(['pista' => $p['id'], 'fecha' => $fecha, 'inicio' => Hora::texto($tramo['inicio'])])) ?>"
                    aria-label="Reservar <?= Vista::e($p['nombre']) ?>, <?= $horas ?>"><?= $horas ?></a>
-              <?php elseif ($etiquetas[$tramo['estado']] !== ''): ?>
-                <div><?= $etiquetas[$tramo['estado']] ?><small><?= $horas ?></small></div>
+              <?php elseif (($texto = $textoCelda($tramo)) !== ''): ?>
+                <div><?= Vista::e($texto) ?><small><?= $horas ?></small></div>
               <?php endif ?>
             </td>
           <?php endif ?>
@@ -57,5 +66,5 @@ $etiquetas = ['mia' => 'Tu reserva', 'ocupada' => 'Ocupada', 'pasada' => '', 'ce
 </table>
 </div>
 <ul class="leyenda">
-  <li class="libre">Libre</li><li class="mia">Tu reserva</li><li class="ocupada">Ocupada</li><li class="cerrada">Cerrada o ya pasada</li>
+  <li class="libre">Libre</li><li class="mia">Tu reserva</li><li class="ocupada">Ocupada</li><li class="fija">Reserva fija</li><li class="bloqueada">Cierre</li><li class="cerrada">Cerrada o ya pasada</li>
 </ul>

@@ -12,6 +12,7 @@
     <a class="marca" href="/">Polideportivo</a>
     <nav>
       <?php if ($usuario): ?>
+        <?php if (($usuario['rol'] ?? '') === 'admin'): ?><a href="/admin">Administración</a><?php endif ?>
         <a href="/mis-reservas">Mis reservas</a>
         <span class="quien"><?= Vista::e($usuario['nombre']) ?></span>
         <form method="post" action="/salir"><?= Vista::csrf() ?><button class="enlace">Salir</button></form>

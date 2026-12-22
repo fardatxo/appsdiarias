@@ -90,3 +90,33 @@ legend { padding: 0 0 .4rem; }
   padding: .8rem 0; border-top: 1px solid var(--linea); }
 .lista div > * { display: block; }
 .historial { color: var(--suave); }
+
+/* Reservas fijas (azul) y cierres (rayado) en la agenda */
+:root { --azul: #1d4f91; --azul-claro: #dfe9f7; }
+@media (prefers-color-scheme: dark) { :root { --azul: #9cc0f0; --azul-claro: #1c2c44; } }
+.agenda .fija div { background: var(--azul-claro); color: var(--azul); font-weight: 600; }
+.agenda .bloqueada div { color: var(--suave); padding: 0 .3rem;
+  background: repeating-linear-gradient(135deg, var(--gris) 0 8px, var(--papel) 8px 16px); }
+.leyenda .fija::before { background: var(--azul-claro); }
+.leyenda .bloqueada::before { background: repeating-linear-gradient(135deg, var(--gris) 0 3px, var(--papel) 3px 6px); }
+
+/* Administración */
+.admin-menu { margin-bottom: 1rem; }
+.en-linea { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; }
+.en-linea a { text-decoration: none; font-size: 1.3rem; padding: 0 .4rem; }
+.en-linea input, .cancelar-admin input, .campo select { font: inherit; padding: .45rem .6rem; color: inherit;
+  background: var(--fondo); border: 1px solid var(--suave); border-radius: 6px; }
+button.suave-verde { background: none; color: var(--verde); border: 1px solid currentColor; }
+.tabla { width: 100%; border-collapse: collapse; min-width: 640px; }
+.tabla th, .tabla td { text-align: left; padding: .55rem .6rem; border-top: 1px solid var(--linea); vertical-align: top; }
+.tabla thead th { border-top: 0; font-size: .9rem; color: var(--suave); }
+.tabla td small { display: block; }
+.tabla .tachada { color: var(--suave); }
+.tabla .tachada td:first-child { text-decoration: line-through; }
+.tabla form { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0; }
+.cancelar-admin input { width: 11rem; padding: .35rem .5rem; }
+.cancelar-admin button { padding: .35rem .7rem; }
+.previa { max-width: 640px; margin-bottom: 1.5rem; border-color: var(--azul); }
+.previa h2 { margin: 0; }
+.conflictos { margin: 0; padding-left: 1.2rem; color: var(--rojo); max-height: 12rem; overflow-y: auto; }
+.agenda.pocas { min-width: 0; } /* con 1 o 2 pistas cabe en el móvil sin desplazar */

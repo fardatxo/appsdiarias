@@ -14,8 +14,11 @@ final class Agenda
     /**
      * Parte el día de una pista en tramos consecutivos, sin huecos ni solapes.
      *
-     * Estados: libre, pasada, mia, ocupada y cerrada (fuera de horario, o un resto
-     * demasiado corto para un turno, que aparece si cambia la duración de los turnos).
+     * Estados: libre, pasada, mia, ocupada, fija (reserva semanal de una escuela...),
+     * bloqueada (un cierre puesto por la administración) y cerrada (fuera de horario, o un
+     * resto demasiado corto para un turno, que aparece si cambia la duración de los turnos).
+     *
+     * $reservas son las reservas y los cierres de la pista, ordenados y sin pisarse.
      *
      * @return list<array{inicio: int, fin: int, estado: string, reserva: ?array}>
      */
@@ -27,7 +30,15 @@ final class Agenda
             $proxima = $reservas[0] ?? null;
             if ($proxima !== null && $proxima['inicio'] <= $t) {
                 array_shift($reservas);
-                $estado = $proxima['usuario_id'] === $usuarioId ? 'mia' : 'ocupada';
+                if ($proxima['fin'] <= $t) {
+                    continue; // tapada entera por el tramo anterior (no debería pasar, pero nunca retrocedemos)
+                }
+                $estado = match (true) {
+                    isset($proxima['motivo_cierre']) => 'bloqueada',
+                    isset($proxima['fija']) => 'fija',
+                    $proxima['usuario_id'] === $usuarioId => 'mia',
+                    default => 'ocupada',
+                };
                 $tramos[] = ['inicio' => $t, 'fin' => $proxima['fin'], 'estado' => $estado, 'reserva' => $proxima];
                 $t = $proxima['fin'];
                 continue;
@@ -51,6 +62,21 @@ final class Agenda
             $t = $fin;
         }
         return $tramos;
+    }
+
+    /**
+     * Junta reservas y cierres de cada pista en una sola lista ordenada por hora. Los
+     * cierres llevan 'motivo_cierre' para distinguirlos.
+     */
+    public static function mezclar(array $reservasPorPista, array $cierresPorPista): array
+    {
+        foreach ($cierresPorPista as $pistaId => $cierres) {
+            foreach ($cierres as $c) {
+                $reservasPorPista[$pistaId][] = ['inicio' => $c['inicio'], 'fin' => $c['fin'], 'motivo_cierre' => $c['motivo']];
+            }
+            usort($reservasPorPista[$pistaId], fn (array $a, array $b): int => $a['inicio'] <=> $b['inicio']);
+        }
+        return $reservasPorPista;
     }
 
     /**

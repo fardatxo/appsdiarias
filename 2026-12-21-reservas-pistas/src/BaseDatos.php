@@ -8,6 +8,9 @@ use PDO;
 /** Conexión SQLite y migraciones del esquema. */
 final class BaseDatos
 {
+    /** Conexiones con una transacción abierta por transaccion() */
+    private static ?\WeakMap $abiertas = null;
+
     /**
      * Cada elemento lleva la base de datos de la versión N a la N+1. La versión actual se
      * guarda en PRAGMA user_version. Las migraciones ya publicadas no se modifican: se añaden.
@@ -83,6 +86,54 @@ final class BaseDatos
             ('Fútbol sala','Fútbol sala',600, 1320, 60, 2400),
             ('Bádminton',  'Bádminton',  540, 1260, 60,  600);
         SQL,
+
+        // v2: administración (cierres, reservas fijas semanales y cancelaciones con motivo)
+        <<<'SQL'
+        -- Reserva que se repite cada semana (una escuela, un club...). Sus reservas reales
+        -- se crean todas de golpe en la tabla reservas, con fija_id apuntando aquí.
+        CREATE TABLE fijas (
+            id          INTEGER PRIMARY KEY,
+            nombre      TEXT NOT NULL,                   -- lo que se ve en la agenda
+            pista_id    INTEGER NOT NULL REFERENCES pistas(id),
+            dia_semana  INTEGER NOT NULL CHECK (dia_semana BETWEEN 1 AND 7), -- 1 = lunes
+            inicio      INTEGER NOT NULL CHECK (inicio % 30 = 0),
+            fin         INTEGER NOT NULL CHECK (fin % 30 = 0),
+            desde       TEXT NOT NULL,
+            hasta       TEXT NOT NULL,
+            activa      INTEGER NOT NULL DEFAULT 1,
+            creada_por  INTEGER NOT NULL REFERENCES usuarios(id),
+            creada_en   TEXT NOT NULL,
+            CHECK (inicio < fin AND desde <= hasta)
+        );
+
+        ALTER TABLE reservas ADD COLUMN fija_id INTEGER REFERENCES fijas(id);
+        ALTER TABLE reservas ADD COLUMN motivo TEXT;            -- por qué la canceló el admin
+        ALTER TABLE reservas ADD COLUMN cancelada_por INTEGER REFERENCES usuarios(id);
+
+        -- Horas en las que no se puede reservar: mantenimiento, festivos, torneos...
+        -- pista_id NULL significa "todo el polideportivo".
+        CREATE TABLE cierres (
+            id         INTEGER PRIMARY KEY,
+            pista_id   INTEGER REFERENCES pistas(id),
+            fecha      TEXT NOT NULL,
+            inicio     INTEGER NOT NULL CHECK (inicio >= 0 AND inicio % 30 = 0),
+            fin        INTEGER NOT NULL CHECK (fin <= 1440 AND fin % 30 = 0),
+            motivo     TEXT NOT NULL,
+            creado_por INTEGER NOT NULL REFERENCES usuarios(id),
+            creado_en  TEXT NOT NULL,
+            CHECK (inicio < fin)
+        );
+        CREATE INDEX cierres_por_fecha ON cierres (fecha);
+
+        -- Igual que con los solapes: la base de datos tampoco deja reservar en un cierre
+        CREATE TRIGGER reservas_fuera_de_cierres BEFORE INSERT ON reservas
+        WHEN NEW.estado = 'activa' AND EXISTS (
+            SELECT 1 FROM cierres
+            WHERE (pista_id IS NULL OR pista_id = NEW.pista_id) AND fecha = NEW.fecha
+              AND inicio < NEW.fin AND fin > NEW.inicio
+        )
+        BEGIN SELECT RAISE(ABORT, 'cierre'); END;
+        SQL,
     ];
 
     public static function conectar(string $ruta): PDO
@@ -127,7 +178,14 @@ final class BaseDatos
      */
     public static function transaccion(PDO $pdo, callable $fn): mixed
     {
+        // Si ya estamos dentro de una (p. ej. un cierre que cancela reservas), se reutiliza:
+        // SQLite no admite BEGIN dentro de BEGIN, y así todo se confirma o deshace junto
+        self::$abiertas ??= new \WeakMap();
+        if (isset(self::$abiertas[$pdo])) {
+            return $fn();
+        }
         $pdo->exec('BEGIN IMMEDIATE');
+        self::$abiertas[$pdo] = true;
         try {
             $resultado = $fn();
             $pdo->exec('COMMIT');
@@ -135,6 +193,8 @@ final class BaseDatos
         } catch (\Throwable $e) {
             $pdo->exec('ROLLBACK');
             throw $e;
+        } finally {
+            unset(self::$abiertas[$pdo]);
         }
     }
 }

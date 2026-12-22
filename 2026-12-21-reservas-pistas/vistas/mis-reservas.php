@@ -33,7 +33,11 @@ use Reservas\Vista;
           <b><?= Vista::e($r['pista']) ?></b>
           <span><?= Vista::e(Hora::fechaLarga($r['fecha'])) ?>, <?= Hora::texto($r['inicio']) ?>–<?= Hora::texto($r['fin']) ?></span>
         </div>
-        <small><?= $r['estado'] === 'cancelada' ? 'Cancelada' : 'Jugada' ?></small>
+        <small><?= match (true) {
+          $r['cancelada_por'] !== null => 'Cancelada por el polideportivo: ' . Vista::e($r['motivo']),
+          $r['estado'] === 'cancelada' => 'Cancelada',
+          default => 'Jugada',
+        } ?></small>
       </li>
     <?php endforeach ?>
   </ul>

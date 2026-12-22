@@ -34,6 +34,9 @@ final class Reservas
             $this->comprobarHorario($pista, $fecha, $inicio, $turnos, $ahora);
             $fin = $inicio + $turnos * $pista['turno'];
 
+            if ($cierre = $this->cierreQuePisa($pistaId, $fecha, $inicio, $fin)) {
+                throw new ErrorReserva('La pista está cerrada a esa hora: ' . $cierre['motivo'] . '.');
+            }
             if ($this->solapadas('pista_id', $pistaId, $fecha, $inicio, $fin) > 0) {
                 throw new ErrorReserva('Alguien acaba de reservar ese hueco. Elige otro.');
             }
@@ -52,6 +55,9 @@ final class Reservas
             } catch (PDOException $e) {
                 if (str_contains($e->getMessage(), 'solape')) { // lo ha parado el trigger
                     throw new ErrorReserva('Alguien acaba de reservar ese hueco. Elige otro.', previous: $e);
+                }
+                if (str_contains($e->getMessage(), 'cierre')) {
+                    throw new ErrorReserva('La pista está cerrada a esa hora.', previous: $e);
                 }
                 throw $e;
             }
@@ -88,7 +94,8 @@ final class Reservas
     {
         for ($n = 0; $n < self::MAX_TURNOS; $n++) {
             $fin = $inicio + ($n + 1) * $pista['turno'];
-            if ($fin > $pista['cierre'] || $this->solapadas('pista_id', $pista['id'], $fecha, $inicio, $fin) > 0) {
+            if ($fin > $pista['cierre'] || $this->solapadas('pista_id', $pista['id'], $fecha, $inicio, $fin) > 0
+                || $this->cierreQuePisa($pista['id'], $fecha, $inicio, $fin) !== null) {
                 break;
             }
         }
@@ -117,22 +124,78 @@ final class Reservas
         });
     }
 
+    /**
+     * Cancelación desde la administración: cualquier reserva que no haya empezado, sin
+     * plazo, pero siempre con un motivo que el socio verá en su historial.
+     */
+    public function cancelarComoAdmin(int $id, int $adminId, string $motivo, DateTimeImmutable $ahora): void
+    {
+        $motivo = trim($motivo);
+        if (mb_strlen($motivo) < 3 || mb_strlen($motivo) > 120) {
+            throw new ErrorReserva('Escribe el motivo de la cancelación (entre 3 y 120 caracteres): lo verá el socio.');
+        }
+        BaseDatos::transaccion($this->pdo, function () use ($id, $adminId, $motivo, $ahora): void {
+            $consulta = $this->pdo->prepare('SELECT * FROM reservas WHERE id = ?');
+            $consulta->execute([$id]);
+            $reserva = $consulta->fetch() ?: throw new ErrorHttp(404, 'Esa reserva no existe.');
+            if ($reserva['estado'] === 'cancelada') {
+                throw new ErrorReserva('Esa reserva ya estaba cancelada.');
+            }
+            if (Hora::momento($reserva['fecha'], $reserva['inicio']) <= $ahora) {
+                throw new ErrorReserva('Esa reserva ya ha empezado y no se puede cancelar.');
+            }
+            $this->pdo->prepare("UPDATE reservas SET estado = 'cancelada', cancelada_en = ?, cancelada_por = ?, motivo = ? WHERE id = ?")
+                ->execute([$ahora->format('Y-m-d H:i:s'), $adminId, $motivo, $id]);
+        });
+    }
+
+    /** El primer cierre que pisa ese intervalo de la pista (o de todo el polideportivo), o null. */
+    public function cierreQuePisa(int $pistaId, string $fecha, int $inicio, int $fin): ?array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT * FROM cierres WHERE (pista_id IS NULL OR pista_id = ?) AND fecha = ? AND inicio < ? AND fin > ?
+             ORDER BY inicio LIMIT 1'
+        );
+        $consulta->execute([$pistaId, $fecha, $fin, $inicio]);
+        return $consulta->fetch() ?: null;
+    }
+
     public static function sePuedeCancelar(array $reserva, DateTimeImmutable $ahora): bool
     {
         $limite = $ahora->modify('+' . self::HORAS_CANCELAR . ' hours');
         return $reserva['estado'] === 'activa' && Hora::momento($reserva['fecha'], $reserva['inicio']) >= $limite;
     }
 
-    /** Reservas activas de un día, agrupadas por pista y ordenadas por hora. */
+    /**
+     * Reservas activas de un día, agrupadas por pista y ordenadas por hora. Llevan el
+     * nombre del socio (solo lo enseña la vista del administrador) y el de la reserva fija.
+     */
     public function delDia(string $fecha): array
     {
-        $consulta = $this->pdo->prepare("SELECT * FROM reservas WHERE fecha = ? AND estado = 'activa' ORDER BY inicio");
+        $consulta = $this->pdo->prepare(
+            "SELECT r.*, u.nombre AS socio, f.nombre AS fija FROM reservas r
+             JOIN usuarios u ON u.id = r.usuario_id LEFT JOIN fijas f ON f.id = r.fija_id
+             WHERE r.fecha = ? AND r.estado = 'activa' ORDER BY r.inicio"
+        );
         $consulta->execute([$fecha]);
         $porPista = [];
         foreach ($consulta as $reserva) {
             $porPista[$reserva['pista_id']][] = $reserva;
         }
         return $porPista;
+    }
+
+    /** Todas las reservas de un día (también las canceladas), con socio y pista: para la administración. */
+    public function listadoDelDia(string $fecha): array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT r.*, u.nombre AS socio, u.email, p.nombre AS pista, f.nombre AS fija FROM reservas r
+             JOIN usuarios u ON u.id = r.usuario_id JOIN pistas p ON p.id = r.pista_id
+             LEFT JOIN fijas f ON f.id = r.fija_id
+             WHERE r.fecha = ? ORDER BY r.estado, r.inicio, r.pista_id'
+        );
+        $consulta->execute([$fecha]);
+        return $consulta->fetchAll();
     }
 
     /** Reservas activas del usuario que todavía no han empezado, la más próxima primero. */
@@ -158,7 +221,7 @@ final class Reservas
     {
         $consulta = $this->pdo->prepare(
             'SELECT r.*, p.nombre AS pista, p.deporte FROM reservas r JOIN pistas p ON p.id = r.pista_id
-             WHERE r.usuario_id = ? ORDER BY r.fecha DESC, r.inicio DESC'
+             WHERE r.usuario_id = ? AND r.fija_id IS NULL ORDER BY r.fecha DESC, r.inicio DESC'
         );
         $consulta->execute([$usuarioId]);
         return $consulta->fetchAll();
