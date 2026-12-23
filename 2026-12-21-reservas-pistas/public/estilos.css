@@ -120,3 +120,14 @@ button.suave-verde { background: none; color: var(--verde); border: 1px solid cu
 .previa h2 { margin: 0; }
 .conflictos { margin: 0; padding-left: 1.2rem; color: var(--rojo); max-height: 12rem; overflow-y: auto; }
 .agenda.pocas { min-width: 0; } /* con 1 o 2 pistas cabe en el móvil sin desplazar */
+
+/* Lista de espera, calendario y estadísticas */
+.agenda .ocupada .apuntarse { display: block; margin-top: .15rem; font-size: .8rem; color: var(--verde); }
+.lista .acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem; list-style: none;
+  padding: 0; margin: 0 0 1rem; }
+.cifras li { padding: .8rem 1rem; background: var(--papel); border: 1px solid var(--linea); border-radius: 8px; color: var(--suave); }
+.cifras b { display: block; font-size: 1.5rem; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.descargas { margin: 0 0 1rem; }
+.tabla .ocupacion { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tabla meter { width: 7rem; height: .9rem; vertical-align: -.1em; margin-right: .3rem; }

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Reservas;
 
+use Closure;
 use DateTimeImmutable;
 use PDO;
 use PDOException;
@@ -15,8 +16,28 @@ final class Reservas
     public const MAX_PENDIENTES = 3;
     public const HORAS_CANCELAR = 2;
 
+    /** @var list<Closure> funciones a las que se avisa cuando una reserva se cancela */
+    private array $alLiberar = [];
+
     public function __construct(private PDO $pdo, private Pistas $pistas)
     {
+    }
+
+    /**
+     * Registra una función que se llama (dentro de la misma transacción) cada vez que se
+     * cancela una reserva, con la reserva cancelada y la hora. La usa la lista de espera.
+     * Así Reservas no necesita conocer ListaEspera: solo avisa de que hay un hueco.
+     */
+    public function alLiberar(Closure $fn): void
+    {
+        $this->alLiberar[] = $fn;
+    }
+
+    private function avisarLiberada(array $reserva, DateTimeImmutable $ahora): void
+    {
+        foreach ($this->alLiberar as $fn) {
+            $fn($reserva, $ahora);
+        }
     }
 
     /**
@@ -121,6 +142,7 @@ final class Reservas
             }
             $this->pdo->prepare("UPDATE reservas SET estado = 'cancelada', cancelada_en = ? WHERE id = ?")
                 ->execute([$ahora->format('Y-m-d H:i:s'), $id]);
+            $this->avisarLiberada($reserva, $ahora);
         });
     }
 
@@ -146,6 +168,7 @@ final class Reservas
             }
             $this->pdo->prepare("UPDATE reservas SET estado = 'cancelada', cancelada_en = ?, cancelada_por = ?, motivo = ? WHERE id = ?")
                 ->execute([$ahora->format('Y-m-d H:i:s'), $adminId, $motivo, $id]);
+            $this->avisarLiberada($reserva, $ahora);
         });
     }
 
@@ -198,6 +221,31 @@ final class Reservas
         return $consulta->fetchAll();
     }
 
+    /** Reservas de un periodo (también canceladas), con socio, pista y si salieron de la lista de espera. */
+    public function listadoPeriodo(string $desde, string $hasta): array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT r.*, u.nombre AS socio, u.email, p.nombre AS pista, p.deporte, f.nombre AS fija,
+                    EXISTS (SELECT 1 FROM esperas e WHERE e.reserva_id = r.id) AS de_espera
+             FROM reservas r JOIN usuarios u ON u.id = r.usuario_id JOIN pistas p ON p.id = r.pista_id
+             LEFT JOIN fijas f ON f.id = r.fija_id
+             WHERE r.fecha BETWEEN ? AND ? ORDER BY r.fecha, r.inicio, r.pista_id'
+        );
+        $consulta->execute([$desde, $hasta]);
+        return $consulta->fetchAll();
+    }
+
+    /** Una reserva del usuario (o de cualquiera si $usuarioId es null), con su pista. */
+    public function buscar(int $id, ?int $usuarioId = null): ?array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT r.*, p.nombre AS pista, p.deporte FROM reservas r JOIN pistas p ON p.id = r.pista_id
+             WHERE r.id = :id AND (:u IS NULL OR r.usuario_id = :u)'
+        );
+        $consulta->execute(['id' => $id, 'u' => $usuarioId]);
+        return $consulta->fetch() ?: null;
+    }
+
     /** Reservas activas del usuario que todavía no han empezado, la más próxima primero. */
     public function pendientes(int $usuarioId, DateTimeImmutable $ahora): array
     {
@@ -220,7 +268,9 @@ final class Reservas
     private function todas(int $usuarioId): array
     {
         $consulta = $this->pdo->prepare(
-            'SELECT r.*, p.nombre AS pista, p.deporte FROM reservas r JOIN pistas p ON p.id = r.pista_id
+            'SELECT r.*, p.nombre AS pista, p.deporte,
+                    EXISTS (SELECT 1 FROM esperas e WHERE e.reserva_id = r.id) AS de_espera
+             FROM reservas r JOIN pistas p ON p.id = r.pista_id
              WHERE r.usuario_id = ? AND r.fija_id IS NULL ORDER BY r.fecha DESC, r.inicio DESC'
         );
         $consulta->execute([$usuarioId]);

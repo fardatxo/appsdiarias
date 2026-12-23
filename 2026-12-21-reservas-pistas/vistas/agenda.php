@@ -54,6 +54,11 @@ $textoCelda = function (array $tramo) use ($etiquetas, $verNombres): string {
               <?php if ($tramo['estado'] === 'libre'): ?>
                 <a href="<?= Vista::e('/reservar?' . http_build_query(['pista' => $p['id'], 'fecha' => $fecha, 'inicio' => Hora::texto($tramo['inicio'])])) ?>"
                    aria-label="Reservar <?= Vista::e($p['nombre']) ?>, <?= $horas ?>"><?= $horas ?></a>
+              <?php elseif ($tramo['estado'] === 'ocupada' && Hora::momento($fecha, $tramo['inicio']) > $ahora): ?>
+                <?php // Un hueco ajeno que aún no ha empezado: se puede esperar a que se libere ?>
+                <div><?= Vista::e($textoCelda($tramo)) ?><small><?= $horas ?></small>
+                  <a class="apuntarse" href="<?= Vista::e('/espera?' . http_build_query(['pista' => $p['id'], 'fecha' => $fecha, 'inicio' => Hora::texto($tramo['inicio'])])) ?>"
+                     aria-label="Lista de espera de <?= Vista::e($p['nombre']) ?>, <?= $horas ?>">Lista de espera</a></div>
               <?php elseif (($texto = $textoCelda($tramo)) !== ''): ?>
                 <div><?= Vista::e($texto) ?><small><?= $horas ?></small></div>
               <?php endif ?>

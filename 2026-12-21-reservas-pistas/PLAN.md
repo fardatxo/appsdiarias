@@ -34,6 +34,13 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   *Hecho el 2026-12-22:* migración v2 (tablas `fijas` y `cierres`, trigger que tampoco deja
   reservar en un cierre), transacciones anidables, vista previa de las reservas fijas antes
   de confirmar, cierres que se fusionan y recortan para la agenda, y 27 tests nuevos (72).
-- [ ] **Día 3 (mié 2026-12-23)** — Lista de espera con asignación automática al cancelar,
+- [x] **Día 3 (mié 2026-12-23)** — Lista de espera con asignación automática al cancelar,
   exportar una reserva al calendario (`.ics`), estadísticas de ocupación e ingresos por pista
   y franja, exportar a CSV, pulido, más tests y README final.
+  *Hecho el 2026-12-23:* migración v3 (tabla `esperas`), aviso `alLiberar` de Reservas a la
+  lista de espera dentro de la misma transacción (cancelación del socio, de la administración,
+  de un cierre o al anular una fija), cola por orden de llegada que se salta a quien no puede
+  reservar, sin reservas "por sorpresa" a menos de 2 h, cierres que se guardan antes de
+  cancelar para no reasignar huecos cerrados, `.ics` en UTC con plegado de líneas por bytes y
+  alarma, estadísticas por pista, hora y día de la semana restando cierres, CSV con BOM y
+  protección contra inyección de fórmulas, y 24 tests nuevos (96).

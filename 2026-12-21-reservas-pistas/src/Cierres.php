@@ -30,13 +30,16 @@ final class Cierres
                     count($afectadas), count($afectadas) === 1 ? 'reserva' : 'reservas'
                 )]);
             }
-            foreach ($afectadas as $reserva) {
-                $this->reservas->cancelarComoAdmin($reserva['id'], $adminId, 'Pista cerrada: ' . $datos['motivo'], $ahora);
-            }
+            // Primero el cierre y después las cancelaciones: así, cuando la lista de espera
+            // intente dar esos huecos a otro socio, ya los encuentra cerrados
             $sql = 'INSERT INTO cierres (pista_id, fecha, inicio, fin, motivo, creado_por, creado_en)
                     VALUES (:pista_id, :fecha, :inicio, :fin, :motivo, :admin, :ahora)';
             $this->pdo->prepare($sql)->execute($datos + ['admin' => $adminId, 'ahora' => $ahora->format('Y-m-d H:i:s')]);
-            return ['id' => (int) $this->pdo->lastInsertId(), 'canceladas' => count($afectadas)];
+            $id = (int) $this->pdo->lastInsertId();
+            foreach ($afectadas as $reserva) {
+                $this->reservas->cancelarComoAdmin($reserva['id'], $adminId, 'Pista cerrada: ' . $datos['motivo'], $ahora);
+            }
+            return ['id' => $id, 'canceladas' => count($afectadas)];
         });
     }
 

@@ -1,12 +1,11 @@
 # Reservas de pistas en PHP 🎾
 
-> 🚧 **En curso** — día 2 de 3 (21-23 dic 2026). Ver [PLAN.md](PLAN.md). Mañana: lista de
-> espera, exportar a calendario (`.ics`), estadísticas de ocupación e ingresos y CSV.
+> ✅ **Terminado** — 3 días (21-23 dic 2026). Ver [PLAN.md](PLAN.md).
 
 Aplicación web para reservar las pistas de un polideportivo, escrita en **PHP puro +
-SQLite**, sin frameworks, sin dependencias y sin JavaScript.
+SQLite**, sin frameworks, sin dependencias y sin JavaScript. Unas 4.900 líneas y 96 tests.
 
-## Qué hace (por ahora)
+## Qué hace
 
 - **Agenda del día** en cuadrícula: una columna por pista y los turnos libres, ocupados y
   tuyos. Se puede cambiar de día (hasta 14 días vista) y filtrar por deporte. Es pública,
@@ -17,6 +16,14 @@ SQLite**, sin frameworks, sin dependencias y sin JavaScript.
   (60 o 90 minutos) y su precio.
 - **Mis reservas**: las pendientes, el historial y el botón de cancelar. Si la administración
   cancela una reserva, el socio ve el motivo.
+- **Lista de espera**: en un hueco ocupado aparece «Lista de espera». Si quien lo tiene
+  cancela, se reserva **automáticamente** para el primero de la cola que pueda (si alguien
+  ya tiene 3 pendientes o está en otra pista a esa hora, se salta y sigue esperando). En
+  «Mis reservas» se ve el puesto en la cola y las reservas conseguidas así. Máximo 3 listas
+  por socio, y si el hueco se libera a menos de 2 horas no se reserva solo (no podrías
+  cancelarlo): queda libre para el primero que llegue.
+- **Añadir al calendario**: cada reserva se descarga como fichero `.ics` que abren Google
+  Calendar, Outlook o el móvil, con aviso una hora antes.
 - **Administración** (solo con rol `admin`):
   - **Reservas del día** con el nombre y el correo de cada socio, el total en euros y un
     botón para cancelar cualquier reserva que no haya empezado, sin plazo pero con motivo.
@@ -30,6 +37,10 @@ SQLite**, sin frameworks, sin dependencias y sin JavaScript.
     18:00 a 19:30, de enero a marzo»). Primero una **vista previa** con los días libres y
     los días en conflicto (ya reservados o cerrados) y, al confirmar, se reservan de golpe
     todos los libres. Se pueden anular: se liberan los días que quedan.
+  - **Estadísticas** de un periodo (hasta 92 días): ocupación, horas reservadas, reservas,
+    cancelaciones e ingresos **por pista**, **por hora del día** y **por día de la semana**,
+    y cuántas reservas salieron de la lista de espera. Descarga en **CSV** de las cifras por
+    pista y de todas las reservas del periodo.
 
 ### Reglas
 
@@ -48,7 +59,7 @@ Son constantes al principio de `src/Reservas.php`.
 Necesitas PHP 8.1+ con las extensiones `pdo_sqlite` y `mbstring`.
 
 ```bash
-php bin/demo.php        # opcional: 20 socios y reservas inventadas
+php bin/demo.php        # opcional: 20 socios, reservas y listas de espera inventadas
 ./iniciar.sh            # o: php -S localhost:8000 -t public public/index.php
 ```
 
@@ -69,7 +80,7 @@ La base de datos se crea sola en `datos/reservas.sqlite`. Para usar otra:
 ### Tests
 
 ```bash
-php tests/ejecutar.php            # todos (72)
+php tests/ejecutar.php            # todos (96)
 php tests/ejecutar.php cancelar   # solo los que llevan "cancelar" en el nombre
 ```
 
@@ -114,6 +125,47 @@ reserva de 10:00 a 11:00 y otra de 11:00 a 12:00 pueden convivir.
   cuadrícula necesita tramos que no se pisen; `Cierres::delDia` los recorta al horario de
   cada pista y fusiona los que se tocan antes de mezclarlos con las reservas.
 
+## Lista de espera, calendario y estadísticas: cómo están hechos
+
+- **Un aviso en vez de una dependencia**: `Reservas` no conoce la lista de espera. Expone
+  `alLiberar(fn)` y llama a esas funciones cada vez que cancela algo; `App` conecta ahí
+  `ListaEspera::asignar`. Así cualquier forma de cancelar (el socio, la administración, un
+  cierre, anular una fija) avisa a la cola sin repetir código.
+- **Todo o nada**: la asignación ocurre dentro de la transacción de la cancelación. Si algo
+  falla, ni se cancela ni se reasigna. Para reservar al de la cola se usa el mismo
+  `Reservas::crear` que la web, con todas sus reglas y triggers.
+- **El orden importa**: al crear un cierre que pisa reservas, primero se guarda el cierre y
+  luego se cancelan. Al revés, la lista de espera habría dado el hueco a otro socio un
+  instante antes de cerrarlo (hay un test que lo comprueba).
+- **iCalendar (RFC 5545)**: horas en UTC (`20261222T080000Z`) para no tener que describir la
+  zona horaria; `\`, `;`, `,` y saltos de línea escapados; líneas de 75 **bytes** como
+  máximo, partidas sin cortar una «ñ» por la mitad; saltos CRLF; el mismo `UID` siempre, para
+  que reimportar actualice el evento en vez de duplicarlo.
+- **Ocupación** = minutos reservados / minutos abiertos. Los abiertos son el horario de cada
+  pista menos sus cierres (`Estadisticas::restar`), día a día; por horas, cada intervalo se
+  reparte entre las horas que toca (`porHoras(570, 690)` → 30, 60 y 30 minutos) y los
+  ingresos de una reserva se reparten en proporción. Se mide en minutos y no en turnos porque
+  cada pista tiene su duración. En la página, las barras son `<meter>`: la cabecera CSP
+  prohíbe los estilos en línea.
+- **CSV para Excel en español**: separador `;` (la coma es el decimal), BOM UTF-8 para que
+  «Pádel» no salga como «PÃ¡del», y **protección contra inyección de fórmulas**: un socio
+  llamado `=HIPERVINCULO(...)` se exporta como `'=HIPERVINCULO(...)` para que la hoja de
+  cálculo lo lea como texto.
+
+## Qué se aprende
+
+1. **Concurrencia en una base de datos**: por qué comprobar y guardar son dos pasos, y cómo
+   `BEGIN IMMEDIATE` y los triggers lo convierten en uno (y un test con 8 procesos que lo
+   demuestra).
+2. **Autenticación sin framework**: `password_hash`, renovar el id de sesión, CSRF, cookies
+   `HttpOnly`/`SameSite`, bloqueo por intentos y redirecciones solo a rutas internas.
+3. **Modelar el tiempo**: horas como minutos desde medianoche, solapes con `<` estricto,
+   cambios de hora, zonas horarias en `.ics` y plazos («hasta 2 horas antes»).
+4. **Evolucionar un esquema**: migraciones numeradas con `PRAGMA user_version` y
+   transacciones anidables, sin perder los datos de ayer.
+5. **Exportar datos con cuidado**: formatos estándar (iCalendar, CSV) y sus trampas —
+   bytes frente a caracteres, codificación y fórmulas maliciosas.
+
 ## Estructura
 
 ```
@@ -127,11 +179,15 @@ src/
   Pistas.php         consultas de pistas y su gestión (validación, precios en euros)
   Cierres.php        cierres: crear, quitar y prepararlos para la agenda
   Fijas.php          reservas fijas semanales: vista previa, crear y anular
+  ListaEspera.php    apuntarse, salir y asignar huecos liberados por orden de llegada
+  Estadisticas.php   ocupación e ingresos por pista, hora y día de la semana
+  Calendario.php     exportar una reserva a iCalendar (.ics)
+  Csv.php            CSV para Excel en español, sin inyección de fórmulas
   BaseDatos.php      esquema, migraciones y transacciones
   Hora.php           fechas y horas (minutos desde medianoche)
   Csrf, Vista, Respuesta y las excepciones
 vistas/              plantillas HTML (las de administración empiezan por admin-)
 bin/demo.php         datos inventados
 bin/crear-admin.php  crea una cuenta de administrador
-tests/               72 tests con reloj fijo y base de datos en memoria
+tests/               96 tests con reloj fijo y base de datos en memoria
 ```

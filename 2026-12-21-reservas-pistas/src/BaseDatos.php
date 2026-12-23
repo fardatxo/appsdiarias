@@ -134,6 +134,29 @@ final class BaseDatos
         )
         BEGIN SELECT RAISE(ABORT, 'cierre'); END;
         SQL,
+
+        // v3: lista de espera. Cuando se cancela una reserva, el hueco se ofrece en orden
+        // de llegada a quien estaba esperando y se le reserva automáticamente.
+        <<<'SQL'
+        CREATE TABLE esperas (
+            id          INTEGER PRIMARY KEY,
+            usuario_id  INTEGER NOT NULL REFERENCES usuarios(id),
+            pista_id    INTEGER NOT NULL REFERENCES pistas(id),
+            fecha       TEXT NOT NULL,
+            inicio      INTEGER NOT NULL,
+            fin         INTEGER NOT NULL,
+            -- esperando → asignada (se le hizo la reserva), retirada (se borró él) o
+            -- caducada (el turno empezó, o estaba tan cerca que ya no se podía cancelar)
+            estado      TEXT NOT NULL DEFAULT 'esperando'
+                        CHECK (estado IN ('esperando', 'asignada', 'retirada', 'caducada')),
+            reserva_id  INTEGER REFERENCES reservas(id),
+            creada_en   TEXT NOT NULL,
+            resuelta_en TEXT,
+            CHECK (inicio < fin)
+        );
+        CREATE INDEX esperas_por_hueco ON esperas (pista_id, fecha, estado);
+        CREATE INDEX esperas_por_usuario ON esperas (usuario_id, estado);
+        SQL,
     ];
 
     public static function conectar(string $ruta): PDO

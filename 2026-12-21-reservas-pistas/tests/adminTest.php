@@ -41,10 +41,10 @@ function formFija(array $cambios = []): array
 
 // ---------- Esquema y permisos ----------
 
-function test_esquema_en_la_version_2(): void
+function test_esquema_en_la_ultima_version(): void
 {
     $pdo = bd();
-    igual(2, (int) $pdo->query('PRAGMA user_version')->fetchColumn());
+    igual(3, (int) $pdo->query('PRAGMA user_version')->fetchColumn());
     // Conectar otra vez no repite migraciones
     igual(5, (int) $pdo->query('SELECT COUNT(*) FROM pistas')->fetchColumn());
 }
@@ -52,7 +52,7 @@ function test_esquema_en_la_version_2(): void
 function test_admin_exige_sesion_y_rol(): void
 {
     $pdo = bd();
-    $rutas = ['/admin', '/admin/pistas', '/admin/pistas/1', '/admin/cierres', '/admin/fijas'];
+    $rutas = ['/admin', '/admin/pistas', '/admin/pistas/1', '/admin/cierres', '/admin/fijas', '/admin/estadisticas', '/admin/reservas.csv', '/admin/estadisticas.csv'];
     foreach ($rutas as $ruta) {
         igual(303, app($pdo)->manejar('GET', $ruta)->estado, "anónimo en $ruta");
     }
