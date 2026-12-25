@@ -1,6 +1,6 @@
 # modelo-lenguaje 🗣️
 
-> 🚧 Proyecto en curso (día 1 de 4). Plan e hitos en [PLAN.md](PLAN.md).
+> 🚧 Proyecto en curso (día 2 de 4). Plan e hitos en [PLAN.md](PLAN.md).
 
 Un **mini modelo de lenguaje desde cero** en Python: aprende de un montón de frases qué
 palabra (o qué letra) suele venir después de otras, y con eso puntúa frases, autocompleta e
@@ -44,7 +44,7 @@ las palabras de test son "imposibles" para el modelo sin suavizar (MLE). Solucio
 - **Laplace**: sumar 1 a todas las cuentas. Funciona, pero regala demasiado a lo no visto.
 - **add-k**: sumar un k pequeño (0,01). El k se elige con la parte de *validación*.
 
-Mañana: interpolación, *backoff* y Kneser-Ney, que lo hacen mucho mejor.
+Día 2: interpolación, *backoff* y Kneser-Ney, que lo hacen mucho mejor ([más abajo](#día-2-suavizado-de-verdad)).
 
 ### La métrica: perplejidad
 
@@ -139,6 +139,129 @@ contexto ['el', 'parque'] (visto 399 veces en train)
 El trigrama solo ve "el parque", así que no sabe que el sujeto era plural. Esa dependencia a
 larga distancia es lo que intentará aprender la red neuronal del día 3.
 
+## Día 2: suavizado de verdad
+
+add-k tiene un defecto de fondo: cuando el contexto largo no se ha visto, reparte la
+probabilidad **por igual** entre todas las palabras. Pero aunque "el gato que corre por" no
+se haya visto nunca, "corre por" sí, y sabe muchísimo. La idea de hoy es **combinar
+n-gramas de varios tamaños**: si el contexto largo sabe poco, preguntar al corto.
+
+| Método | Cómo combina los órdenes |
+|---|---|
+| **Interpolado** (Jelinek-Mercer) | `P = λ3·P(w│a b) + λ2·P(w│b) + λ1·P(w) + λ0·uniforme`, siempre. Los λ se aprenden en validación con **EM** |
+| **Backoff** (estilo Katz) | Si el trigrama se vio, su cuenta menos un descuento D. Si no, se "retrocede" al bigrama con la probabilidad descontada |
+| **Descuento absoluto** | A cada cuenta se le resta D y lo quitado se reparte *siempre* según el orden inferior |
+| **Kneser-Ney** | Lo mismo, pero los órdenes inferiores usan **cuentas de continuación** |
+
+**El algoritmo EM** (en `Interpolado.ajustar_lambdas`) es la forma de elegir los λ sin
+probar a ciegas: para cada palabra de validación mira qué parte de la probabilidad aporta
+cada orden (paso E) y pone cada λ igual a esa parte media (paso M). Se repite hasta que no
+cambian; cada vuelta la verosimilitud sube. En la gramática con n=3 aprende
+`λ3 = 0,79, λ2 = 0,21, λ1 ≈ 0`: el trigrama casi siempre basta.
+
+**El descuento D** no se elige a mano: `D = n1 / (n1 + 2·n2)`, con n1 y n2 los n-gramas
+vistos 1 y 2 veces (Ney, 1994). Si hay muchos vistos una sola vez, el modelo se fía menos.
+
+**Kneser-Ney y "San Francisco".** "Francisco" sale mucho, pero casi siempre detrás de
+"San". Si el modelo tiene que recurrir al unigrama es porque el contexto *no* era "San"... y
+ahí "Francisco" es rara. Kneser-Ney no cuenta cuántas veces sale una palabra, sino **detrás
+de cuántas palabras distintas** sale (`N1+(• w)`). Es el mejor suavizado clásico.
+
+### Resultados
+
+Perplejidad en test (`python main.py comparar`):
+
+| Gramática, n | add-k | interpolado | backoff | desc. absoluto | **Kneser-Ney** |
+|---|---|---|---|---|---|
+| 2 | 6,28 | 6,29 | 6,32 | 6,31 | 6,30 |
+| **3** | 5,75 | 5,20 | 5,11 | 5,05 | **4,98** |
+| 4 | 9,15 | 5,20 | 5,46 | 5,51 | 5,24 |
+| 5 | 14,11 | 5,19 | 5,81 | 5,89 | 5,36 |
+| *Fuente real* | | | | | *4,38* |
+
+![Suavizados en la gramática](graficas/suavizados_gramatica.png)
+
+| README a nivel de caracteres, n | add-k | interpolado | backoff | desc. absoluto | **Kneser-Ney** |
+|---|---|---|---|---|---|
+| 4 | 6,40 | 5,53 | 5,53 | 5,55 | 5,29 |
+| 6 | 11,15 | 4,77 | 5,15 | 5,28 | 4,51 |
+| **7** | 16,71 | 4,74 | 5,43 | 5,54 | **4,51** |
+| 8 | 23,37 | 4,72 | 5,76 | 5,74 | 4,51 |
+
+![Suavizados en los README](graficas/suavizados_readmes.png)
+
+- Kneser-Ney gana en los dos corpus: gramática 5,75 → **4,98** (de los 1,37 puntos que
+  separaban add-k de la fuente real, recupera más de la mitad) y caracteres 6,40 → **4,51**.
+- Con n grande **ya no empeora**: add-k se hundía (14,11 con n=5) y los demás se quedan
+  casi planos, porque cuando el contexto largo no sabe nada se apoyan en el corto.
+- El interpolado, con un solo juego de λ, aguanta mejor los n muy grandes que KN con un solo
+  D: EM aprende a dar casi 0 a los órdenes que no ayudan (`λ5 = 0,02` en la gramática).
+
+### Se acabó la ensalada de palabras
+
+![Calidad con cada suavizado](graficas/calidad_suavizados.png)
+
+| n | add-k: gramaticales | Kneser-Ney: gramaticales | KN: nuevas y gramaticales |
+|---|---|---|---|
+| 3 | 63,2 % | 71,2 % | 50,6 % |
+| 4 | 19,0 % | 74,2 % | 49,2 % |
+| 5 | 25,0 % | **79,6 %** | 48,4 % |
+
+```
+$ python main.py generar -n 5 --cuantas 4 --semilla 1
+  ✓ las vacas comen un pan en la cocina.
+  ✓ un gato grande tiene el pan.
+  ✗ el gato que corre hacia la escuela espera en la casa tiene la manzana hacia la cocina.
+  ✓ las niñas cantan en la cocina.
+```
+
+Con n=5 también copia más frases del entrenamiento (31 %): el contexto largo memoriza.
+Por eso el porcentaje de frases **nuevas** y correctas se queda en torno al 50 %.
+
+A nivel de caracteres, un 7-grama de Kneser-Ney ya escribe "en español del repo":
+
+```
+$ python main.py generar --corpus readmes --nivel caracteres -n 7 --temperatura 0.6
+  El proyecto de 15).
+  se quedan solo la de ser "del otro lado de una parte de la forma de verdad (se rompe.
+```
+
+### La trampa de `<unk>`
+
+En los README a nivel de palabras, el 8 % de las palabras de test no salen nunca en train y
+se convierten en `<unk>`. Si `<unk>` no aparece en el entrenamiento, cada método le da una
+probabilidad casi arbitraria, y el que más le regale "gana": con unigramas el backoff saca
+228 frente a 377 de los demás, solo porque le da a `<unk>` todo lo descontado.
+
+La solución estándar es `--minimo 2`: las palabras vistas una sola vez en train también
+pasan a `<unk>`, y así el modelo **aprende** dónde suele ir una palabra rara. Con eso el
+orden vuelve a ser el esperado (`python main.py comparar --corpus readmes --minimo 2`):
+
+| README palabras, n | add-k | interpolado | backoff | desc. absoluto | **Kneser-Ney** |
+|---|---|---|---|---|---|
+| 1 | 160,54 | 158,32 | 167,24 | 158,32 | 158,32 |
+| 2 | 147,25 | 87,67 | 85,92 | 82,47 | 81,80 |
+| **3** | 388,02 | 81,25 | 85,58 | 78,02 | **75,47** |
+
+(Las perplejidades solo se pueden comparar entre modelos con el **mismo vocabulario**.)
+
+### Guardar y cargar modelos
+
+```bash
+python main.py guardar -n 5 modelos/kn5.json            # 688 KB
+python main.py generar --cargar modelos/kn5.json
+python main.py siguiente --cargar modelos/kn5.json "los gatos que duermen por el parque"
+```
+
+El JSON guarda solo el vocabulario, los parámetros y las cuentas del orden mayor: las de
+los órdenes menores, las de continuación y los descuentos se recalculan al cargar (los λ
+del interpolado sí se guardan, porque salen de validación). La carpeta `modelos/` no se sube
+al repo.
+
+Con n=5 el contexto ya ve "duermen por el parque" y sube el plural (`llevan` 6,2 %,
+`tienen` 5,6 %), pero en cuanto la relativa es más larga se pierde otra vez el sujeto. Eso
+es lo que intentará la red neuronal de mañana.
+
 ## Cómo ejecutarlo
 
 ```bash
@@ -146,16 +269,20 @@ pip install -r requirements.txt
 python main.py corpus                                   # resumen y ejemplos
 python main.py evaluar                                  # tabla de perplejidades
 python main.py evaluar --corpus readmes --nivel caracteres --n-max 8
+python main.py comparar                                 # add-k, interpolado, backoff, KN...
+python main.py comparar --corpus readmes --minimo 2 --n-max 4
 python main.py generar -n 3 --cuantas 5                 # ✓/✗ = gramatical o no
 python main.py generar --corpus readmes --nivel caracteres -n 4 --temperatura 0.6
 python main.py siguiente "los gatos que duermen"        # autocompletar
-python main.py calidad                                  # ¿cuántas frases inventadas son correctas?
+python main.py calidad --suavizado kn                   # ¿cuántas frases inventadas son correctas?
+python main.py guardar -n 5 modelos/kn5.json            # y luego --cargar en generar/siguiente
 python main.py graficas                                 # regenera graficas/
-python -m pytest -q                                     # 43 tests
+python -m pytest -q                                     # 95 tests
 ```
 
-Opciones de los modelos: `-n` (tamaño del n-grama), `--suavizado mle|laplace|addk`, `--k`
-(si no se da, se elige en validación), `--temperatura` (más baja = más conservador),
+Opciones de los modelos: `-n` (tamaño del n-grama),
+`--suavizado mle|laplace|addk|interpolado|backoff|absoluto|kn` (por defecto `kn`), `--k`
+(si no se da, se elige en validación), `--minimo` (apariciones para entrar en el vocabulario), `--temperatura` (más baja = más conservador),
 `--top-k` y `--semilla`. `--corpus` admite también la ruta de cualquier `.txt`.
 
 ## Estructura
@@ -165,8 +292,10 @@ main.py                  CLI
 lenguaje/gramatica.py    gramática de juguete: generador con probabilidad exacta y reconocedor
 lenguaje/corpus.py       tokenizar, partir en frases, train/val/test, cargar corpus
 lenguaje/ngramas.py      vocabulario y modelo de n-gramas (MLE, Laplace, add-k), perplejidad
+lenguaje/suavizado.py    interpolado (EM), backoff, descuento absoluto y Kneser-Ney
+lenguaje/persistencia.py guardar y cargar modelos en JSON
 lenguaje/generar.py      muestreo con temperatura y top-k
-lenguaje/evaluar.py      elegir k, tablas de perplejidad, curva de datos, calidad
+lenguaje/evaluar.py      crear modelos por nombre, elegir k, comparar suavizados, calidad
 lenguaje/graficas.py     gráficas PNG
 herramientas/preparar_corpus.py   crea datos/readmes.txt a partir de los README del repo
 tests/                   pytest

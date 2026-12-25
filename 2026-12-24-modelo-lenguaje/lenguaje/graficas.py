@@ -75,3 +75,42 @@ def calidad(filas, nombre="calidad_generacion.png"):
     ax.legend(frameon=False)
     ax.grid(alpha=0.3, axis="y")
     return _guardar(fig, nombre)
+
+
+ROJO, MORADO = "#c94040", "#8a5cc7"
+ESTILO = {"addk": ("add-k", NARANJA, "o-"), "interpolado": ("interpolado (EM)", VERDE, "s-"),
+          "backoff": ("backoff", MORADO, "^-"), "absoluto": ("descuento absoluto", GRIS, "v-"),
+          "kn": ("Kneser-Ney", AZUL, "o-")}
+
+
+def suavizados(filas, real=None, titulo="", nombre="suavizados.png"):
+    """Perplejidad de cada suavizado según n (día 2)."""
+    ns = [f["n"] for f in filas]
+    fig, ax = plt.subplots(figsize=(6, 3.6))
+    for clave, (etiqueta, color, marca) in ESTILO.items():
+        if clave in filas[0]:
+            ax.plot(ns, [f[clave] for f in filas], marca, color=color, label=etiqueta,
+                    lw=2 if clave == "kn" else 1.2, ms=4)
+    if real is not None:
+        ax.axhline(real, color=ROJO, ls="--", label=f"fuente real ({real:.2f})")
+    ax.set(xlabel="n (tamaño del n-grama)", ylabel="perplejidad en test", title=titulo,
+           xticks=ns)
+    _eje_log(ax)
+    ax.legend(frameon=False, fontsize=8)
+    ax.grid(alpha=0.3)
+    return _guardar(fig, nombre)
+
+
+def calidad_suavizados(calidades, nombre="calidad_suavizados.png"):
+    """% de frases generadas gramaticales según n, para varios suavizados."""
+    fig, ax = plt.subplots(figsize=(6, 3.4))
+    for clave, filas in calidades.items():
+        etiqueta, color, marca = ESTILO[clave]
+        ax.plot([f["n"] for f in filas], [100 * f["gramaticales"] for f in filas], marca,
+                color=color, label=etiqueta)
+    ns = [f["n"] for f in next(iter(calidades.values()))]
+    ax.set(xlabel="n", ylabel="% de frases gramaticales", xticks=ns, ylim=(0, 100),
+           title="Con buen suavizado, n grande ya no da ensalada de palabras")
+    ax.legend(frameon=False)
+    ax.grid(alpha=0.3)
+    return _guardar(fig, nombre)

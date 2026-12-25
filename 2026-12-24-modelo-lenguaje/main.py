@@ -7,10 +7,11 @@ import numpy as np
 
 from lenguaje import graficas
 from lenguaje.corpus import a_simbolos, cargar, unir
-from lenguaje.evaluar import curva_datos, elegir_k, tabla_calidad, tabla_perplejidad
+from lenguaje.evaluar import (COMPARADOS, TODOS, comparar_suavizados, crear_modelo as entrenar,
+                              curva_datos, tabla_calidad, tabla_perplejidad)
 from lenguaje.generar import generar
 from lenguaje.gramatica import es_gramatical, perplejidad_real
-from lenguaje.ngramas import SUAVIZADOS, NGramas
+from lenguaje.persistencia import cargar_modelo, guardar
 
 
 def num(x, decimales=2):
@@ -19,11 +20,17 @@ def num(x, decimales=2):
 
 
 def crear_modelo(args, corpus):
-    """Entrena el modelo pedido. Con add-k y sin --k, elige k en validación."""
-    k = args.k
-    if args.suavizado == "addk" and k is None:
-        k, _ = elegir_k(args.n, corpus.train, corpus.val)
-    return NGramas(args.n, args.suavizado, k or 0.01).entrenar(corpus.train)
+    """Entrena el modelo pedido (lo que haya que ajustar, se ajusta en validación)."""
+    return entrenar(args.n, args.suavizado, corpus.train, corpus.val, args.k, args.minimo)
+
+
+def modelo_y_nivel(args):
+    """El modelo de --cargar o uno entrenado ahora. Devuelve (modelo, nivel, ¿gramática?)."""
+    if getattr(args, "cargar", None):
+        modelo, extra = cargar_modelo(args.cargar)
+        return modelo, extra.get("nivel", "palabras"), extra.get("corpus") == "gramatica"
+    corpus = cargar(args.corpus, args.nivel, args.semilla)
+    return crear_modelo(args, corpus), corpus.nivel, corpus.logps_test is not None
 
 
 def cmd_corpus(args):
@@ -53,25 +60,52 @@ def cmd_evaluar(args):
     print(f"Mejor add-k: n={mejor['n']} con perplejidad {num(mejor['addk'])}")
 
 
-def cmd_generar(args):
+def cmd_comparar(args):
+    corpus = cargar(args.corpus, args.nivel, args.semilla)
+    filas = comparar_suavizados(corpus, range(1, args.n_max + 1), minimo=args.minimo,
+                                parte=args.parte)
+    print(f"Perplejidad en {args.parte} · {corpus.resumen()}"
+          + (f" · vocabulario: mínimo {args.minimo} apariciones" if args.minimo > 1 else "")
+          + "\n")
+    print(f"{'n':>2} " + " ".join(f"{s:>11}" for s in COMPARADOS) + "   λ del interpolado")
+    for f in filas:
+        print(f"{f['n']:>2} " + " ".join(f"{num(f[s]):>11}" for s in COMPARADOS)
+              + "   " + " ".join(num(x, 3) for x in f["lambdas"]))
+    if corpus.logps_test is not None and args.parte == "test":
+        print(f"\nFuente real (el mínimo posible): "
+              f"{num(perplejidad_real(corpus.test, corpus.logps_test))}")
+    n, s, valor = min(((f["n"], s, f[s]) for f in filas for s in COMPARADOS),
+                      key=lambda t: t[2])
+    print(f"Mejor: {s} con n={n} (perplejidad {num(valor)})")
+
+
+def cmd_guardar(args):
     corpus = cargar(args.corpus, args.nivel, args.semilla)
     modelo = crear_modelo(args, corpus)
+    nombre = "gramatica" if corpus.logps_test is not None else args.corpus
+    ruta = guardar(modelo, args.salida, {"corpus": nombre, "nivel": corpus.nivel})
+    print(f"{modelo} guardado en {ruta} ({ruta.stat().st_size / 1024:.0f} KB) · "
+          f"perplejidad en test {num(modelo.perplejidad(corpus.test))}")
+
+
+def cmd_generar(args):
+    modelo, nivel, es_gramatica = modelo_y_nivel(args)
     rng = np.random.default_rng(args.semilla)
-    inicio = a_simbolos(args.inicio, corpus.nivel) if args.inicio else []
-    print(f"{modelo} · {corpus.nombre} ({corpus.nivel}) · temperatura {num(args.temperatura)}"
+    inicio = a_simbolos(args.inicio, nivel) if args.inicio else []
+    print(f"{modelo} · {nivel} · temperatura {num(args.temperatura)}"
           + (f" · top-{args.top_k}" if args.top_k else "") + "\n")
     for _ in range(args.cuantas):
-        frase = generar(modelo, rng, inicio, args.temperatura, args.top_k, args.maximo)
+        maximo = args.maximo or (300 if nivel == "caracteres" else 60)
+        frase = generar(modelo, rng, inicio, args.temperatura, args.top_k, maximo)
         marca = ""
-        if corpus.logps_test is not None:
+        if es_gramatica:
             marca = "✓ " if es_gramatical(frase) else "✗ "
-        print(f"  {marca}{unir(frase, corpus.nivel)}")
+        print(f"  {marca}{unir(frase, nivel)}")
 
 
 def cmd_siguiente(args):
-    corpus = cargar(args.corpus, args.nivel, args.semilla)
-    modelo = crear_modelo(args, corpus)
-    previos = a_simbolos(args.texto, corpus.nivel)
+    modelo, nivel, _ = modelo_y_nivel(args)
+    previos = a_simbolos(args.texto, nivel)
     contexto = modelo.contexto_de(previos)
     vistas = modelo.totales.get(contexto, 0)
     print(f"{modelo} · contexto {list(contexto)} (visto {vistas} veces en train)\n")
@@ -82,9 +116,10 @@ def cmd_siguiente(args):
 
 def cmd_calidad(args):
     corpus = cargar("gramatica", "palabras", args.semilla)
-    print(f"{args.cuantas} frases generadas por modelo (add-k, temperatura 1)\n")
+    print(f"{args.cuantas} frases generadas por modelo ({args.suavizado}, temperatura 1)\n")
     print(f"{'n':>2} {'gramaticales':>13} {'copiadas':>9} {'nuevas y bien':>14} {'distintas':>10}")
-    for f in tabla_calidad(corpus, range(1, args.n_max + 1), args.cuantas, args.semilla):
+    for f in tabla_calidad(corpus, range(1, args.n_max + 1), args.cuantas, args.semilla,
+                           args.suavizado):
         pct = lambda x: num(100 * x, 1) + " %"
         print(f"{f['n']:>2} {pct(f['gramaticales']):>13} {pct(f['copiadas']):>9} "
               f"{pct(f['nuevas_y_correctas']):>14} {pct(f['distintas']):>10}")
@@ -103,6 +138,16 @@ def cmd_graficas(args):
     tamanos, curvas = curva_datos(semilla=args.semilla)
     rutas.append(graficas.curva_datos(tamanos, curvas, real))
     rutas.append(graficas.calidad(tabla_calidad(corpus, semilla=args.semilla)))
+    # Día 2: los suavizados que combinan órdenes
+    rutas.append(graficas.suavizados(comparar_suavizados(corpus), real,
+                                     "Gramática de juguete (palabras)",
+                                     "suavizados_gramatica.png"))
+    rutas.append(graficas.suavizados(comparar_suavizados(readmes, range(1, 9)), None,
+                                     "README del repo (caracteres)",
+                                     "suavizados_readmes.png"))
+    calidades = {s: tabla_calidad(corpus, semilla=args.semilla, suavizado=s)
+                 for s in ("addk", "interpolado", "kn")}
+    rutas.append(graficas.calidad_suavizados(calidades))
     for ruta in rutas:
         print(f"Guardada {ruta.relative_to(ruta.parent.parent)}")
 
@@ -119,8 +164,15 @@ def crear_parser():
 
     def con_modelo(p):
         p.add_argument("-n", type=int, default=3, help="tamaño del n-grama (por defecto 3)")
-        p.add_argument("--suavizado", choices=SUAVIZADOS, default="addk")
+        p.add_argument("--suavizado", choices=TODOS, default="kn",
+                       help="por defecto kn (Kneser-Ney interpolado)")
         p.add_argument("--k", type=float, help="k de add-k (si no se da, se elige en val)")
+        p.add_argument("--minimo", type=int, default=1,
+                       help="apariciones mínimas para entrar en el vocabulario (si no, <unk>)")
+
+    def con_cargar(p):
+        p.add_argument("--cargar", metavar="MODELO.json",
+                       help="usar un modelo guardado con 'guardar' en vez de entrenar")
 
     p = sub.add_parser("corpus", help="resumen y ejemplos de un corpus")
     con_corpus(p)
@@ -133,19 +185,36 @@ def crear_parser():
     p.add_argument("--parte", choices=("val", "test"), default="test")
     p.set_defaults(funcion=cmd_evaluar)
 
+    p = sub.add_parser("comparar", help="perplejidad de cada suavizado según n")
+    con_corpus(p)
+    p.add_argument("--n-max", type=int, default=5)
+    p.add_argument("--minimo", type=int, default=1,
+                   help="apariciones mínimas para entrar en el vocabulario (si no, <unk>)")
+    p.add_argument("--parte", choices=("val", "test"), default="test")
+    p.set_defaults(funcion=cmd_comparar)
+
+    p = sub.add_parser("guardar", help="entrenar un modelo y guardarlo en JSON")
+    con_corpus(p)
+    con_modelo(p)
+    p.add_argument("salida", help="fichero .json de salida")
+    p.set_defaults(funcion=cmd_guardar)
+
     p = sub.add_parser("generar", help="inventar frases")
     con_corpus(p)
     con_modelo(p)
+    con_cargar(p)
     p.add_argument("--cuantas", type=int, default=5)
     p.add_argument("--inicio", default="", help="texto con el que empiezan las frases")
     p.add_argument("--temperatura", type=float, default=1.0)
     p.add_argument("--top-k", type=int)
-    p.add_argument("--maximo", type=int, default=60, help="longitud máxima en símbolos")
+    p.add_argument("--maximo", type=int,
+                   help="longitud máxima en símbolos (por defecto 60 palabras o 300 letras)")
     p.set_defaults(funcion=cmd_generar)
 
     p = sub.add_parser("siguiente", help="los símbolos más probables tras un texto")
     con_corpus(p)
     con_modelo(p)
+    con_cargar(p)
     p.add_argument("texto")
     p.add_argument("--cuantas", type=int, default=8)
     p.set_defaults(funcion=cmd_siguiente)
@@ -154,6 +223,7 @@ def crear_parser():
     p.add_argument("--n-max", type=int, default=5)
     p.add_argument("--cuantas", type=int, default=500)
     p.add_argument("--semilla", type=int, default=0)
+    p.add_argument("--suavizado", choices=TODOS, default="addk")
     p.set_defaults(funcion=cmd_calidad)
 
     p = sub.add_parser("graficas", help="regenerar las gráficas de graficas/")

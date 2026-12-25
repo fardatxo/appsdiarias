@@ -44,10 +44,13 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   temperatura y top-k; calidad del texto generado (gramatical, copiado, nuevo); CLI
   `corpus` / `evaluar` / `generar` / `siguiente` / `calidad` / `graficas`; 4 gráficas;
   43 tests y README inicial.
-- [ ] **Día 2 (vie 2026-12-25)** — Suavizado de verdad: interpolación lineal (pesos elegidos
-  en validación), *backoff* y Kneser-Ney interpolado; comparación con add-k en los dos
-  corpus y frente a la fuente real; generación sin "ensalada de palabras" con n grandes;
-  guardar y cargar modelos en JSON; tests.
+- [x] **Día 2 (vie 2026-12-25)** — Suavizado de verdad: interpolación lineal con pesos λ
+  aprendidos por EM en validación, *backoff* con descuento absoluto (estilo Katz),
+  descuento absoluto interpolado y Kneser-Ney interpolado (cuentas de continuación, D de
+  Ney); comparación en los dos corpus y frente a la fuente real (gramática: add-k 5,75 →
+  KN 4,98; caracteres: 6,40 → 4,51); con n=5 KN genera 79,6 % de frases gramaticales
+  frente al 25 % de add-k; la trampa de `<unk>` y la opción `--minimo`; guardar y cargar
+  modelos en JSON (`guardar`, `--cargar`); CLI `comparar`; 3 gráficas nuevas; 52 tests nuevos.
 - [ ] **Día 3 (sáb 2026-12-26)** — Modelo neuronal (estilo Bengio 2003) con numpy:
   *embeddings* + capa oculta + softmax, entrenado con backpropagation y Adam en
   mini-lotes, parada temprana con validación; comparación de perplejidad con Kneser-Ney;

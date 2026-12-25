@@ -33,6 +33,16 @@ class Vocabulario:
         self.fin = self.indice[FIN]
         self.desconocido = self.indice[DESCONOCIDO]
 
+    @classmethod
+    def desde_simbolos(cls, simbolos):
+        """Reconstruye un vocabulario guardado (la lista ya incluye <unk> y </s>)."""
+        vocab = cls.__new__(cls)
+        vocab.simbolos = list(simbolos)
+        vocab.indice = {s: i for i, s in enumerate(vocab.simbolos)}
+        vocab.fin = vocab.indice[FIN]
+        vocab.desconocido = vocab.indice[DESCONOCIDO]
+        return vocab
+
     def __len__(self):
         return len(self.simbolos)
 
@@ -78,9 +88,13 @@ class NGramas:
             for i in range(self.n - 1, len(simbolos)):
                 contexto = tuple(simbolos[i - self.n + 1:i])
                 self.cuentas[contexto][simbolos[i]] += 1
+        self._preparar()
+        return self
+
+    def _preparar(self):
+        """Calcula lo que se deriva de las cuentas (también al cargar un modelo guardado)."""
         self.totales = {c: sum(v.values()) for c, v in self.cuentas.items()}
         self.n_ngramas = sum(self.totales.values())
-        return self
 
     def contexto_de(self, previos):
         """Los últimos n-1 símbolos (rellenando con <s> si hay menos)."""
