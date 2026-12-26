@@ -6,10 +6,12 @@ from .corpus import corpus_gramatica
 from .generar import generar
 from .gramatica import es_gramatical
 from .ngramas import NGramas
+from .mezcla import Mezcla
+from .neuronal import Neuronal
 from .suavizado import MODELOS
 
-# Todos los suavizados que se pueden pedir por nombre
-TODOS = ("mle", "laplace", "addk") + tuple(MODELOS)
+# Todos los modelos que se pueden pedir por nombre
+TODOS = ("mle", "laplace", "addk") + tuple(MODELOS) + ("neuronal", "mezcla")
 COMPARADOS = ("addk",) + tuple(MODELOS)
 
 K_CANDIDATOS = (1.0, 0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 0.0003)
@@ -35,6 +37,14 @@ def crear_modelo(n, suavizado, train, val, k=None, minimo=1):
         return MODELOS[suavizado](n, minimo=minimo).entrenar(train, val)
     if suavizado in MODELOS:
         return MODELOS[suavizado](n, minimo=minimo).entrenar(train)
+    if suavizado == "neuronal":
+        # n-1 símbolos de contexto, igual que un n-grama
+        return Neuronal(contexto=n - 1, minimo=minimo).entrenar(train, val)
+    if suavizado == "mezcla":
+        # Red con el mismo contexto + Kneser-Ney del mismo n, peso elegido en validación
+        red = Neuronal(contexto=n - 1, minimo=minimo).entrenar(train, val)
+        kn = MODELOS["kn"](n, minimo=minimo).entrenar(train)
+        return Mezcla(red, kn).ajustar(val)
     raise ValueError(f"Suavizado desconocido: {suavizado!r}. Opciones: {', '.join(TODOS)}")
 
 
@@ -113,3 +123,61 @@ def tabla_calidad(corpus, ns=(1, 2, 3, 4, 5), cuantas=500, semilla=0, suavizado=
         fila["n"] = n
         filas.append(fila)
     return filas
+
+
+# --- Día 3: el modelo neuronal ---------------------------------------------------------------
+
+def comparar_neuronal(corpus, n_kn=3, contexto=8, oculta=64, minimo=1, lr=0.001, dim=16,
+                      informar=None):
+    """Entrena Kneser-Ney, la red y la mezcla de las dos; perplejidad en test de cada uno."""
+    kn = MODELOS["kn"](n_kn, minimo=minimo).entrenar(corpus.train)
+    red = Neuronal(contexto=contexto, dim=dim, oculta=oculta, lr=lr, minimo=minimo)
+    red.entrenar(corpus.train, corpus.val, informar)
+    mezcla = Mezcla(red, kn).ajustar(corpus.val)
+    return {"kn": kn, "red": red, "mezcla": mezcla,
+            "perplejidad": {"kn": kn.perplejidad(corpus.test),
+                            "red": red.perplejidad(corpus.test),
+                            "mezcla": mezcla.perplejidad(corpus.test)}}
+
+
+def categoria(palabra):
+    """Tipo de palabra en la gramática de juguete (para colorear el mapa de embeddings)."""
+    from . import gramatica as g
+    if any(palabra in s[:2] for s in g.SUJETOS):
+        return "sujeto"
+    if any(palabra in o[:2] for o in g.OBJETOS):
+        return "objeto"
+    if any(palabra == l[0] for l in g.LUGARES):
+        return "lugar"
+    verbos = g.TRANSITIVOS + g.INTRANSITIVOS
+    if any(palabra == v[0] for v in verbos):
+        return "verbo sing."
+    if any(palabra == v[1] for v in verbos):
+        return "verbo plural"
+    if any(palabra in a for a in g.ADJETIVOS):
+        return "adjetivo"
+    if palabra in g.ARTICULOS.values():
+        return "artículo"
+    return "otra"
+
+
+def mapa_embeddings(red, simbolos=None):
+    """Proyección 2D con PCA (SVD de los embeddings centrados): [(símbolo, x, y, categoría)]."""
+    simbolos = [s for s in (simbolos or red.vocab.simbolos) if s in red.entrada
+                and not s.startswith("<")]
+    E = np.array([red.embedding(s) for s in simbolos])
+    E = E - E.mean(axis=0)
+    _, _, Vt = np.linalg.svd(E, full_matrices=False)
+    xy = E @ Vt[:2].T
+    return [(s, float(x), float(y), categoria(s)) for s, (x, y) in zip(simbolos, xy)]
+
+
+def pureza_vecinos(red, k=3):
+    """% de palabras cuyos k vecinos más cercanos son de su misma categoría gramatical."""
+    palabras = [s for s in red.vocab.simbolos if categoria(s) != "otra"]
+    buenos = total = 0
+    for s in palabras:
+        for vecino, _ in [v for v in red.vecinos(s, k + 5) if categoria(v[0]) != "otra"][:k]:
+            total += 1
+            buenos += categoria(vecino) == categoria(s)
+    return buenos / total

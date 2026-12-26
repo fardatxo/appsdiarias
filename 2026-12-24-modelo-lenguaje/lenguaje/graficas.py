@@ -114,3 +114,63 @@ def calidad_suavizados(calidades, nombre="calidad_suavizados.png"):
     ax.legend(frameon=False)
     ax.grid(alpha=0.3)
     return _guardar(fig, nombre)
+
+
+# --- Día 3: el modelo neuronal ---------------------------------------------------------------
+
+def curva_entrenamiento(historiales, referencias, nombre="neuronal_entrenamiento.png"):
+    """Perplejidad de train y val por época, con las líneas de referencia (KN, fuente)."""
+    fig, ax = plt.subplots(figsize=(6, 3.6))
+    colores = (AZUL, VERDE, MORADO)
+    for (etiqueta, historial), color in zip(historiales.items(), colores):
+        epocas = [h[0] for h in historial]
+        ax.plot(epocas, [h[1] for h in historial], ":", color=color, label=f"{etiqueta} train")
+        ax.plot(epocas, [h[2] for h in historial], "o-", color=color, ms=3,
+                label=f"{etiqueta} val")
+    for (etiqueta, valor), color in zip(referencias.items(), (NARANJA, ROJO)):
+        ax.axhline(valor, color=color, ls="--", label=f"{etiqueta} ({valor:.2f})")
+    ax.set(xlabel="época", ylabel="perplejidad",
+           title="Red neuronal: aprende rápido y la validación dice cuándo parar")
+    ax.legend(frameon=False, fontsize=7, ncol=2)
+    ax.grid(alpha=0.3)
+    return _guardar(fig, nombre)
+
+
+def embeddings_2d(puntos, nombre="neuronal_embeddings.png"):
+    """Mapa 2D (PCA) de los embeddings. `puntos`: [(palabra, x, y, categoría)]."""
+    colores = {"sujeto": AZUL, "objeto": VERDE, "lugar": MORADO, "verbo sing.": NARANJA,
+               "verbo plural": ROJO, "adjetivo": GRIS, "artículo": "#222222", "otra": "#bbbbbb"}
+    fig, ax = plt.subplots(figsize=(7, 5.2))
+    for categoria, color in colores.items():
+        sel = [p for p in puntos if p[3] == categoria]
+        if not sel:
+            continue
+        ax.scatter([p[1] for p in sel], [p[2] for p in sel], s=14, color=color,
+                   label=categoria)
+        for palabra, x, y, _ in sel:
+            ax.annotate(palabra, (x, y), fontsize=6, color=color, xytext=(2, 2),
+                        textcoords="offset points")
+    ax.set(title="Embeddings aprendidos (PCA a 2D): cada tipo de palabra en su zona",
+           xticks=[], yticks=[])
+    ax.legend(frameon=False, fontsize=7, loc="best")
+    return _guardar(fig, nombre)
+
+
+def concordancia(filas, nombre="neuronal_concordancia.png"):
+    """% de aciertos en los pares mínimos, a distancia 1 y 4. `filas`: [(etiqueta, res)]."""
+    fig, ax = plt.subplots(figsize=(6.4, 3.4))
+    etiquetas = [f[0] for f in filas]
+    xs = range(len(filas))
+    distancias = sorted(filas[0][1]["por_distancia"])
+    ancho = 0.8 / len(distancias)
+    for j, (d, color) in enumerate(zip(distancias, (VERDE, AZUL))):
+        ax.bar([x + (j - (len(distancias) - 1) / 2) * ancho for x in xs],
+               [100 * f[1]["por_distancia"][d] for f in filas], ancho, color=color,
+               label=f"verbo de la relativa a {d} palabra{'s' if d > 1 else ''}")
+    ax.axhline(50, color=GRIS, ls="--", lw=1)
+    ax.set_xticks(list(xs), etiquetas, fontsize=7)
+    ax.set(ylabel="% verbo correcto preferido", ylim=(0, 125), yticks=range(0, 101, 20),
+           title="Concordancia a distancia: «… que duermen en el parque comen/come»")
+    ax.legend(frameon=False, fontsize=7, loc="upper center", ncol=2)
+    ax.grid(alpha=0.3, axis="y")
+    return _guardar(fig, nombre)

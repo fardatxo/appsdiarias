@@ -7,10 +7,13 @@ import numpy as np
 
 from lenguaje import graficas
 from lenguaje.corpus import a_simbolos, cargar, unir
-from lenguaje.evaluar import (COMPARADOS, TODOS, comparar_suavizados, crear_modelo as entrenar,
-                              curva_datos, tabla_calidad, tabla_perplejidad)
+from lenguaje.concordancia import pares_minimos, precision
+from lenguaje.evaluar import (COMPARADOS, TODOS, comparar_neuronal, comparar_suavizados,
+                              crear_modelo as entrenar, curva_datos, mapa_embeddings,
+                              pureza_vecinos, tabla_calidad, tabla_perplejidad)
 from lenguaje.generar import generar
 from lenguaje.gramatica import es_gramatical, perplejidad_real
+from lenguaje.neuronal import Neuronal
 from lenguaje.persistencia import cargar_modelo, guardar
 
 
@@ -81,9 +84,17 @@ def cmd_comparar(args):
 
 def cmd_guardar(args):
     corpus = cargar(args.corpus, args.nivel, args.semilla)
+    if args.suavizado == "mezcla":
+        raise ValueError("La mezcla no se guarda: guarda la red con --suavizado neuronal")
     modelo = crear_modelo(args, corpus)
     nombre = "gramatica" if corpus.logps_test is not None else args.corpus
-    ruta = guardar(modelo, args.salida, {"corpus": nombre, "nivel": corpus.nivel})
+    extra = {"corpus": nombre, "nivel": corpus.nivel}
+    if isinstance(modelo, Neuronal):
+        if not args.salida.endswith(".npz"):
+            raise ValueError("Los modelos neuronales se guardan en un fichero .npz")
+        ruta = modelo.guardar(args.salida, extra)
+    else:
+        ruta = guardar(modelo, args.salida, extra)
     print(f"{modelo} guardado en {ruta} ({ruta.stat().st_size / 1024:.0f} KB) · "
           f"perplejidad en test {num(modelo.perplejidad(corpus.test))}")
 
@@ -107,8 +118,11 @@ def cmd_siguiente(args):
     modelo, nivel, _ = modelo_y_nivel(args)
     previos = a_simbolos(args.texto, nivel)
     contexto = modelo.contexto_de(previos)
-    vistas = modelo.totales.get(contexto, 0)
-    print(f"{modelo} · contexto {list(contexto)} (visto {vistas} veces en train)\n")
+    if hasattr(modelo, "totales"):
+        vistas = modelo.totales.get(contexto, 0)
+        print(f"{modelo} · contexto {list(contexto)} (visto {vistas} veces en train)\n")
+    else:
+        print(f"{modelo} · contexto {list(contexto)}\n")
     for simbolo, p in modelo.siguientes(previos, args.cuantas):
         barra = "█" * max(1, round(40 * p))
         print(f"  {simbolo!r:>14} {num(100 * p, 1):>6} %  {barra}")
@@ -123,6 +137,66 @@ def cmd_calidad(args):
         pct = lambda x: num(100 * x, 1) + " %"
         print(f"{f['n']:>2} {pct(f['gramaticales']):>13} {pct(f['copiadas']):>9} "
               f"{pct(f['nuevas_y_correctas']):>14} {pct(f['distintas']):>10}")
+
+
+def cmd_neuronal(args):
+    corpus = cargar(args.corpus, args.nivel, args.semilla)
+    print(corpus.resumen() + "\n")
+    informar = lambda e, tr, va: print(f"  época {e:>2}: perplejidad train {num(tr)} · "
+                                       f"val {num(va)}")
+    r = comparar_neuronal(corpus, args.n_kn, args.contexto, args.oculta, args.minimo,
+                          args.lr, args.dim, informar)
+    red, pp = r["red"], r["perplejidad"]
+    print(f"\n{red}: {red.n_parametros()} parámetros, mejor época {red.mejor_epoca}")
+    print(f"\nPerplejidad en test:")
+    filas = [(f"Kneser-Ney (n={args.n_kn})", pp["kn"]),
+             (f"red neuronal (contexto {args.contexto})", pp["red"]),
+             (f"mezcla (peso de la red {num(r['mezcla'].peso)})", pp["mezcla"])]
+    if corpus.logps_test is not None:
+        filas.append(("fuente real (el mínimo)",
+                      perplejidad_real(corpus.test, corpus.logps_test)))
+    for etiqueta, valor in filas:
+        print(f"  {etiqueta:<32}{num(valor):>8}")
+    if args.guardar:
+        nombre = "gramatica" if corpus.logps_test is not None else args.corpus
+        ruta = red.guardar(args.guardar, {"corpus": nombre, "nivel": corpus.nivel})
+        print(f"\nRed guardada en {ruta} ({ruta.stat().st_size / 1024:.0f} KB)")
+
+
+def modelos_concordancia(corpus):
+    """Los modelos que se comparan en la prueba de concordancia (y en su gráfica)."""
+    modelos = [(f"KN n={n}", entrenar(n, "kn", corpus.train, corpus.val)) for n in (3, 5, 6)]
+    modelos += [(f"red c={c}", Neuronal(contexto=c).entrenar(corpus.train, corpus.val))
+                for c in (2, 4, 8)]
+    return modelos
+
+
+def cmd_concordancia(args):
+    corpus = cargar("gramatica", "palabras", args.semilla)
+    pares = pares_minimos(args.cuantas)
+    print(f"{len(pares)} pares mínimos: «los gatos que duermen [en el parque] comen|come…»\n")
+    distancias = sorted({p[3] for p in pares})
+    print(f"{'modelo':<10} {'total':>7} " + " ".join(f"{'dist. ' + str(d):>8}"
+                                                    for d in distancias))
+    for etiqueta, modelo in modelos_concordancia(corpus):
+        r = precision(modelo, pares)
+        pct = lambda x: num(100 * x, 1) + " %"
+        print(f"{etiqueta:<10} {pct(r['total']):>7} "
+              + " ".join(f"{pct(r['por_distancia'][d]):>8}" for d in distancias))
+    print("\n(distancia = palabras entre el verbo de la relativa y el verbo principal)")
+
+
+def cmd_vecinos(args):
+    if args.cargar:
+        red, _ = cargar_modelo(args.cargar)
+        if not isinstance(red, Neuronal):
+            raise ValueError("'vecinos' necesita un modelo neuronal (.npz)")
+    else:
+        corpus = cargar(args.corpus, args.nivel, args.semilla)
+        red = Neuronal(contexto=args.contexto).entrenar(corpus.train, corpus.val)
+    for palabra in args.palabras:
+        vecinos = ", ".join(f"{s} ({num(sim)})" for s, sim in red.vecinos(palabra, args.cuantas))
+        print(f"  {palabra:>10} → {vecinos}")
 
 
 def cmd_graficas(args):
@@ -148,6 +222,19 @@ def cmd_graficas(args):
     calidades = {s: tabla_calidad(corpus, semilla=args.semilla, suavizado=s)
                  for s in ("addk", "interpolado", "kn")}
     rutas.append(graficas.calidad_suavizados(calidades))
+    # Día 3: la red neuronal
+    historiales, referencias = {}, {}
+    for c in (2, 8):
+        red = Neuronal(contexto=c).entrenar(corpus.train, corpus.val)
+        historiales[f"red c={c}"] = red.historial
+    referencias["Kneser-Ney n=3 (test)"] = entrenar(3, "kn", corpus.train,
+                                                   corpus.val).perplejidad(corpus.test)
+    referencias["fuente real (test)"] = real
+    rutas.append(graficas.curva_entrenamiento(historiales, referencias))
+    rutas.append(graficas.embeddings_2d(mapa_embeddings(red)))
+    pares = pares_minimos()
+    rutas.append(graficas.concordancia([(e, precision(m, pares))
+                                        for e, m in modelos_concordancia(corpus)]))
     for ruta in rutas:
         print(f"Guardada {ruta.relative_to(ruta.parent.parent)}")
 
@@ -225,6 +312,31 @@ def crear_parser():
     p.add_argument("--semilla", type=int, default=0)
     p.add_argument("--suavizado", choices=TODOS, default="addk")
     p.set_defaults(funcion=cmd_calidad)
+
+    p = sub.add_parser("neuronal", help="entrenar la red neuronal y compararla con Kneser-Ney")
+    con_corpus(p)
+    p.add_argument("--contexto", type=int, default=8, help="símbolos de contexto (8)")
+    p.add_argument("--dim", type=int, default=16, help="tamaño de cada embedding (16)")
+    p.add_argument("--oculta", type=int, default=64, help="neuronas de la capa oculta (64)")
+    p.add_argument("--lr", type=float, default=0.001, help="paso de Adam (0,001)")
+    p.add_argument("--n-kn", type=int, default=3, help="n del Kneser-Ney de referencia (3)")
+    p.add_argument("--minimo", type=int, default=1,
+                   help="apariciones mínimas para entrar en el vocabulario (si no, <unk>)")
+    p.add_argument("--guardar", metavar="RED.npz", help="guardar la red entrenada")
+    p.set_defaults(funcion=cmd_neuronal)
+
+    p = sub.add_parser("concordancia", help="¿concuerda el verbo con un sujeto lejano?")
+    p.add_argument("--cuantas", type=int, default=600)
+    p.add_argument("--semilla", type=int, default=0)
+    p.set_defaults(funcion=cmd_concordancia)
+
+    p = sub.add_parser("vecinos", help="palabras con el embedding más parecido")
+    con_corpus(p)
+    con_cargar(p)
+    p.add_argument("palabras", nargs="+")
+    p.add_argument("--contexto", type=int, default=8)
+    p.add_argument("--cuantas", type=int, default=5)
+    p.set_defaults(funcion=cmd_vecinos)
 
     p = sub.add_parser("graficas", help="regenerar las gráficas de graficas/")
     p.add_argument("--semilla", type=int, default=0)

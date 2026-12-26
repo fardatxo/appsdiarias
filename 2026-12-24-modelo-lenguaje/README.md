@@ -1,13 +1,13 @@
 # modelo-lenguaje 🗣️
 
-> 🚧 Proyecto en curso (día 2 de 4). Plan e hitos en [PLAN.md](PLAN.md).
+> 🚧 Proyecto en curso (día 3 de 4). Plan e hitos en [PLAN.md](PLAN.md).
 
 Un **mini modelo de lenguaje desde cero** en Python: aprende de un montón de frases qué
 palabra (o qué letra) suele venir después de otras, y con eso puntúa frases, autocompleta e
 inventa texto nuevo. Es la misma pregunta que se hacen los grandes modelos de lenguaje
 —*¿qué viene después?*— pero a escala de juguete, para entender cada pieza.
 
-Tecnologías: Python 3, numpy, matplotlib y pytest.
+Tecnologías: Python 3, numpy (también para la red neuronal, sin PyTorch), matplotlib y pytest.
 
 ## La idea: predecir lo siguiente
 
@@ -260,7 +260,157 @@ al repo.
 
 Con n=5 el contexto ya ve "duermen por el parque" y sube el plural (`llevan` 6,2 %,
 `tienen` 5,6 %), pero en cuanto la relativa es más larga se pierde otra vez el sujeto. Eso
-es lo que intentará la red neuronal de mañana.
+es lo que intenta la red neuronal del día 3.
+
+## Día 3: un modelo de lenguaje neuronal
+
+Los n-gramas tienen dos límites que ningún suavizado arregla:
+
+1. **Cada palabra es un símbolo aislado.** Saber que "los gatos comen" no ayuda nada con
+   "los perros comen": para el modelo "gatos" y "perros" no se parecen en nada.
+2. **El contexto largo explota.** Con un vocabulario de V palabras hay V⁴ contextos posibles
+   de 4 palabras; casi todos están "sin ver", así que un 5-grama acaba retrocediendo a
+   órdenes menores justo cuando más falta le hace mirar lejos.
+
+La solución de Bengio et al. (2003), antepasada directa de los grandes modelos actuales, es
+**aprender** la función en vez de contar:
+
+```
+las c palabras anteriores ──► embedding de cada una (vector de 16 números, aprendido)
+                          ──► se concatenan (c·16 números)
+                          ──► capa oculta: h = tanh(x·W1 + b1)        (64 neuronas)
+                          ──► una puntuación por palabra: z = h·W2 + b2
+                          ──► softmax: P(siguiente = w) = exp(z_w) / Σ exp(z)
+```
+
+- **Embedding**: cada palabra empieza con un vector al azar y el entrenamiento lo va
+  moviendo. Las palabras que aparecen en los mismos sitios acaban con vectores parecidos,
+  y entonces lo que la red aprende de una sirve para las demás.
+- **Entrenamiento**: se minimiza la entropía cruzada, −log P(palabra que de verdad viene),
+  que es exactamente el logaritmo de la perplejidad. Los gradientes salen con
+  *backpropagation* (regla de la cadena, escrita a mano en `perdida_y_gradientes` y
+  comprobada con diferencias finitas en los tests) y los pesos se actualizan con **Adam**
+  en mini-lotes de 128.
+- **Truco de arranque**: el sesgo de salida empieza en log P(w) (la frecuencia de cada
+  palabra), así que la red arranca sabiendo lo que sabe un unigrama.
+- **Parada temprana**: tras cada época se mide la perplejidad en validación; si en 3
+  épocas no mejora se para y se recuperan los pesos de la mejor época.
+- Los parámetros crecen **linealmente** con el contexto: 9 447 números con c=1 y 16 615 con
+  c=8. Ver 8 palabras atrás solo añade filas a W1, no un contexto nuevo por cada combinación.
+
+### Resultados en la gramática de juguete
+
+`python main.py neuronal` (perplejidad en test, misma partición que los días anteriores):
+
+| modelo | perplejidad | parámetros |
+|---|---|---|
+| Kneser-Ney n=3 (el mejor de los n-gramas) | 4,98 | — |
+| red, contexto 1 | 6,26 | 9 447 |
+| red, contexto 2 | 4,65 | 10 471 |
+| red, contexto 4 | 4,58 | 12 519 |
+| **red, contexto 8** | **4,49** | 16 615 |
+| fuente real (el mínimo posible) | 4,38 | |
+
+Con el mismo contexto que un trigrama (2 palabras) la red ya gana a Kneser-Ney (4,65 frente
+a 4,98) porque comparte lo aprendido entre palabras parecidas; y, al contrario que los
+n-gramas, **mejora al alargar el contexto** en lugar de empeorar. Con 8 palabras queda a solo
+0,11 del mínimo teórico.
+
+![Curvas de entrenamiento](graficas/neuronal_entrenamiento.png)
+
+En la primera época ya baja de 7,5 a 5,1; a partir de la novena la validación deja de
+mejorar y la parada temprana corta.
+
+### Concordancia a larga distancia
+
+`python main.py concordancia`: 600 **pares mínimos** sacados de la gramática. En
+"los gatos que duermen en el parque ___" se mira si el modelo da más probabilidad a
+"comen" (correcto) que a "come" (incorrecto). El número lo lleva el verbo de la relativa
+("duermen"): a veces está justo antes, y a veces a 4 palabras, tras "en el parque".
+
+| modelo | total | verbo de la relativa a 1 palabra | a 4 palabras |
+|---|---|---|---|
+| Kneser-Ney n=3 | 76,3 % | 100 % | 52,8 % |
+| Kneser-Ney n=5 | 79,3 % | 100 % | 58,8 % |
+| Kneser-Ney n=6 | 79,3 % | 100 % | 58,8 % |
+| red, contexto 2 | 78,5 % | 100 % | 57,1 % |
+| **red, contexto 4** | **100 %** | 100 % | **100 %** |
+| red, contexto 8 | 100 % | 100 % | 100 % |
+
+![Concordancia](graficas/neuronal_concordancia.png)
+
+Lo interesante es Kneser-Ney con n=5 y n=6: su contexto **sí** llega hasta "duermen", pero
+la combinación exacta "duermen en el parque comen" casi nunca está en train, así que
+retrocede a órdenes menores, donde ya no hay sujeto, y acierta poco más que tirando una
+moneda. La red, con contexto 4, acierta el 100 %: ha aprendido una **regla** ("verbo en
+plural detrás → verbo en plural") que vale para cualquier verbo, lugar y preposición.
+
+### ¿Inventa frases correctas?
+
+500 frases generadas a temperatura 1 (las mismas medidas del día 1):
+
+| modelo | gramaticales | copiadas de train | nuevas y correctas |
+|---|---|---|---|
+| Kneser-Ney n=3 | 71,2 % | 20,6 % | 50,6 % |
+| Kneser-Ney n=5 | 79,6 % | 31,2 % | 48,4 % |
+| red, contexto 2 | 74,2 % | 13,8 % | 60,4 % |
+| red, contexto 4 | 82,6 % | 14,0 % | 68,6 % |
+| **red, contexto 8** | **89,2 %** | 16,4 % | **72,8 %** |
+
+Kneser-Ney n=5 sube en frases correctas **copiando** más; la red sube copiando menos:
+generaliza en vez de memorizar.
+
+```text
+python main.py guardar -n 9 --suavizado neuronal modelos/red.npz    # 126 KB
+python main.py generar --cargar modelos/red.npz --cuantas 6
+
+  ✓ los gatos buscan el pan por la escuela.
+  ✓ una abuela salta.
+  ✓ el pájaro negro duerme.
+  ✓ el perro pequeño mira la sopa vieja en la escuela.
+  ✗ niñas niños miran las sopas viejas en la cocina.
+  ✓ la vaca duerme en el parque.
+```
+
+### Lo que han aprendido los embeddings
+
+`python main.py vecinos gato come negra casa` (similitud del coseno entre embeddings):
+
+```text
+  gato  → perro (0,78), abuela (0,74), vecino (0,70), profesor (0,67), vaca (0,66)
+  come  → busca (0,91), lee (0,91), tiene (0,90), leen (0,90), lleva (0,90)
+  negra → rojo (0,87), pequeño (0,87), negro (0,87), grande (0,83), vieja (0,81)
+  casa  → cocina (0,86), jardín (0,83), parque (0,79), mercado (0,75), grandes (0,72)
+```
+
+Nadie le ha dicho a la red qué es un sujeto, un verbo o un lugar: lo deduce de dónde
+aparece cada palabra. Proyectando los embeddings a 2D con PCA (hecha con la SVD de numpy):
+
+![Mapa de embeddings](graficas/neuronal_embeddings.png)
+
+Cada categoría forma su grupo; los verbos incluso se separan en singular / plural y en
+transitivos / intransitivos, que es justo lo que necesita para predecir qué viene después.
+
+### Texto real: aquí gana la mezcla
+
+Con los README del repo hay mucho menos texto (16 668 palabras o 74 943 caracteres de train)
+y nada de estructura fija, y la red sola **pierde** contra Kneser-Ney: memoriza el train
+(con palabras, en la última época la perplejidad es 33 en train y 86 en validación). Pero los dos modelos se
+equivocan en sitios distintos, así que se puede **mezclar** sus probabilidades,
+P = a·P_red + (1 − a)·P_KN, eligiendo el peso a en validación (`--suavizado mezcla`):
+
+| README | Kneser-Ney | red | **mezcla** (peso de la red) |
+|---|---|---|---|
+| palabras (`--minimo 2`, KN n=3, red c=4, 128 neuronas) | 75,47 | 84,64 | **67,51** (0,45) |
+| caracteres (KN n=8, red c=8, 128 neuronas) | 4,51 | 6,24 | **4,32** (0,20) |
+
+```bash
+python main.py neuronal --corpus readmes --minimo 2 --contexto 4 --oculta 128
+python main.py neuronal --corpus readmes --nivel caracteres --n-kn 8 --oculta 128
+```
+
+La lección: una red necesita **datos** para aprovechar su flexibilidad. Con poco texto, el
+mejor resultado sale de combinarla con el método clásico, no de sustituirlo.
 
 ## Cómo ejecutarlo
 
@@ -276,12 +426,16 @@ python main.py generar --corpus readmes --nivel caracteres -n 4 --temperatura 0.
 python main.py siguiente "los gatos que duermen"        # autocompletar
 python main.py calidad --suavizado kn                   # ¿cuántas frases inventadas son correctas?
 python main.py guardar -n 5 modelos/kn5.json            # y luego --cargar en generar/siguiente
-python main.py graficas                                 # regenera graficas/
-python -m pytest -q                                     # 95 tests
+python main.py neuronal                                 # red neuronal frente a Kneser-Ney
+python main.py concordancia                             # pares mínimos comen/come
+python main.py vecinos gato come casa                   # embeddings más parecidos
+python main.py guardar -n 9 --suavizado neuronal modelos/red.npz
+python main.py graficas                                 # regenera graficas/ (~1 minuto)
+python -m pytest -q                                     # 130 tests
 ```
 
 Opciones de los modelos: `-n` (tamaño del n-grama),
-`--suavizado mle|laplace|addk|interpolado|backoff|absoluto|kn` (por defecto `kn`), `--k`
+`--suavizado mle|laplace|addk|interpolado|backoff|absoluto|kn|neuronal|mezcla` (por defecto `kn`; la red usa n-1 símbolos de contexto), `--k`
 (si no se da, se elige en validación), `--minimo` (apariciones para entrar en el vocabulario), `--temperatura` (más baja = más conservador),
 `--top-k` y `--semilla`. `--corpus` admite también la ruta de cualquier `.txt`.
 
@@ -293,12 +447,16 @@ lenguaje/gramatica.py    gramática de juguete: generador con probabilidad exact
 lenguaje/corpus.py       tokenizar, partir en frases, train/val/test, cargar corpus
 lenguaje/ngramas.py      vocabulario y modelo de n-gramas (MLE, Laplace, add-k), perplejidad
 lenguaje/suavizado.py    interpolado (EM), backoff, descuento absoluto y Kneser-Ney
-lenguaje/persistencia.py guardar y cargar modelos en JSON
+lenguaje/persistencia.py guardar y cargar modelos en JSON (o .npz si son neuronales)
+lenguaje/neuronal.py     red con embeddings + tanh + softmax, backprop a mano, Adam, parada temprana
+lenguaje/mezcla.py       mezcla de la red con Kneser-Ney (peso elegido en validación)
+lenguaje/concordancia.py pares mínimos para medir la concordancia a larga distancia
 lenguaje/generar.py      muestreo con temperatura y top-k
-lenguaje/evaluar.py      crear modelos por nombre, elegir k, comparar suavizados, calidad
+lenguaje/evaluar.py      crear modelos por nombre, elegir k, comparar, calidad, mapa de embeddings
 lenguaje/graficas.py     gráficas PNG
 herramientas/preparar_corpus.py   crea datos/readmes.txt a partir de los README del repo
 tests/                   pytest
 ```
 
-Todo es reproducible: las frases, las particiones y la generación usan semillas fijas.
+Todo es reproducible: las frases, las particiones, los pesos iniciales de la red, el orden de
+los mini-lotes y la generación usan semillas fijas.

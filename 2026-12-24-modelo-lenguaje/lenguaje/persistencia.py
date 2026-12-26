@@ -1,4 +1,4 @@
-"""Guardar y cargar modelos de n-gramas en JSON.
+"""Guardar y cargar modelos de n-gramas en JSON (los neuronales van en .npz, ver neuronal.py).
 
 Solo hace falta guardar el vocabulario, los parámetros y las cuentas del orden mayor: todo
 lo demás (cuentas de órdenes menores, continuaciones, descuentos D) se vuelve a calcular
@@ -67,8 +67,11 @@ def guardar(modelo, ruta, extra=None):
 
 
 def cargar_modelo(ruta):
-    """Devuelve (modelo, extra)."""
+    """Devuelve (modelo, extra). Los .npz son modelos neuronales; el resto, JSON."""
     ruta = Path(ruta)
+    if ruta.suffix == ".npz":
+        from .neuronal import cargar_neuronal
+        return cargar_neuronal(ruta)
     if not ruta.is_file():
         raise ValueError(f"No existe el fichero de modelo: {ruta}")
     try:

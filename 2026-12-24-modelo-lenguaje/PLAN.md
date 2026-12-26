@@ -51,11 +51,16 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   KN 4,98; caracteres: 6,40 → 4,51); con n=5 KN genera 79,6 % de frases gramaticales
   frente al 25 % de add-k; la trampa de `<unk>` y la opción `--minimo`; guardar y cargar
   modelos en JSON (`guardar`, `--cargar`); CLI `comparar`; 3 gráficas nuevas; 52 tests nuevos.
-- [ ] **Día 3 (sáb 2026-12-26)** — Modelo neuronal (estilo Bengio 2003) con numpy:
-  *embeddings* + capa oculta + softmax, entrenado con backpropagation y Adam en
-  mini-lotes, parada temprana con validación; comparación de perplejidad con Kneser-Ney;
-  mapa 2D de los embeddings (las palabras parecidas quedan cerca); prueba de concordancia
-  a larga distancia (pares mínimos "comen"/"come" tras una relativa); tests.
+- [x] **Día 3 (sáb 2026-12-26)** — Modelo neuronal (estilo Bengio 2003) con numpy:
+  *embeddings* + capa oculta tanh + softmax, backpropagation a mano (comprobada con
+  diferencias finitas) y Adam en mini-lotes, sesgo inicial con log-frecuencias, parada
+  temprana con validación; gramática: KN 4,98 → red (contexto 8) 4,49, fuente 4,38;
+  concordancia con 600 pares mínimos "comen"/"come": KN n=5 58,8 % → red 100 % cuando el
+  verbo de la relativa está a 4 palabras; 89,2 % de frases generadas gramaticales (KN n=5:
+  79,6 %) copiando menos; vecinos y mapa 2D (PCA) de los embeddings; extra: mezcla red +
+  Kneser-Ney con peso elegido en validación, que gana en texto real (README palabras
+  75,47 → 67,51; caracteres 4,51 → 4,32); modelos en `.npz`; CLI `neuronal`,
+  `concordancia`, `vecinos` y `--suavizado neuronal|mezcla`; 3 gráficas; 35 tests nuevos.
 - [ ] **Día 4 (dom 2026-12-27)** — Demo web con `http.server` (autocompletar mientras se
   escribe, generar con temperatura y ver la probabilidad de cada palabra), búsqueda en haz
   (*beam search*) para la frase más probable, pulido, más tests y README final.
