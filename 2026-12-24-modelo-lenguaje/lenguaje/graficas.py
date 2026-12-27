@@ -174,3 +174,30 @@ def concordancia(filas, nombre="neuronal_concordancia.png"):
     ax.legend(frameon=False, fontsize=7, loc="upper center", ncol=2)
     ax.grid(alpha=0.3, axis="y")
     return _guardar(fig, nombre)
+
+
+def busqueda_haz(resultados, nombre="haz.png"):
+    """Búsqueda en haz según el ancho. `resultados`: {etiqueta: {alfa: filas}}.
+
+    Izquierda: log P de la mejor frase (α=0): cuanto más ancho, mejor se busca.
+    Derecha: longitud media, con α=0 (las cortas ganan) y α=1 (normalizada).
+    """
+    fig, (izq, der) = plt.subplots(1, 2, figsize=(7.6, 3.2))
+    for (etiqueta, por_alfa), color in zip(resultados.items(), (NARANJA, VERDE, AZUL)):
+        filas = [f for f in por_alfa[0] if f["ancho"] != "muestreo"]
+        anchos = [f["ancho"] for f in filas]
+        izq.plot(anchos, [f["logp"] for f in filas], "o-", color=color, label=etiqueta)
+        der.plot(anchos, [f["longitud"] for f in filas], "o-", color=color, label=f"{etiqueta}, α=0")
+        filas1 = [f for f in por_alfa[1] if f["ancho"] != "muestreo"]
+        der.plot(anchos, [f["longitud"] for f in filas1], "o--", color=color, alpha=0.6,
+                 label=f"{etiqueta}, α=1")
+    for ax in (izq, der):
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(anchos, [str(a) for a in anchos])
+        ax.set_xlabel("ancho del haz")
+        ax.grid(alpha=0.3)
+    izq.set(ylabel="log P media de la mejor", title="Más ancho = frase más probable")
+    der.set(ylabel="símbolos añadidos", title="Las frases cortas ganan si α=0")
+    izq.legend(frameon=False, fontsize=7)
+    der.legend(frameon=False, fontsize=6, ncol=2)
+    return _guardar(fig, nombre)

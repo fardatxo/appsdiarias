@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini modelo de lenguaje</title>
+<style>
+  :root { --fondo: #f6f7f9; --tarjeta: #fff; --texto: #1d2330; --suave: #6b7280;
+          --azul: #2a6fdb; --borde: #dde1e8; --verde: #3a9e5c; --rojo: #c2410c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--fondo); color: var(--texto); }
+  header { background: var(--tarjeta); border-bottom: 1px solid var(--borde);
+           padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  header h1 { font-size: 1.2rem; margin: 0 auto 0 0; }
+  select, input, button { font: inherit; }
+  select, input[type=text], input[type=number] { padding: 6px 10px; border: 1px solid var(--borde);
+           border-radius: 8px; background: #fff; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px; }
+  nav { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  nav button { border: 1px solid var(--borde); background: var(--tarjeta); padding: 7px 14px;
+               border-radius: 999px; cursor: pointer; }
+  nav button.activa { background: var(--azul); color: #fff; border-color: var(--azul); }
+  section { display: none; background: var(--tarjeta); border: 1px solid var(--borde);
+            border-radius: 12px; padding: 18px; }
+  section.activa { display: block; }
+  section h2 { margin: 0 0 4px; font-size: 1.1rem; }
+  .ayuda { color: var(--suave); font-size: .9rem; margin: 0 0 14px; }
+  .fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .fila input[type=text] { flex: 1; min-width: 220px; }
+  .principal { padding: 7px 16px; border: 0; border-radius: 8px; background: var(--azul);
+               color: #fff; cursor: pointer; }
+  .opcion { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 8px;
+            border: 0; background: none; cursor: pointer; border-radius: 6px; text-align: left; }
+  .opcion:hover, .opcion:focus { background: #eef3fc; }
+  .opcion .sim { width: 110px; font-family: ui-monospace, monospace; }
+  .opcion .barra { height: 12px; background: var(--azul); border-radius: 3px; }
+  .opcion .pct { color: var(--suave); font-size: .85rem; min-width: 60px; }
+  .texto { font-size: 1.15rem; line-height: 2.1; }
+  .tok { padding: 2px 3px; border-radius: 4px; cursor: help; white-space: pre-wrap; }
+  .inicio { color: var(--suave); }
+  .marca { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: .85rem;
+           margin-left: 8px; }
+  .si { background: #dcf3e3; color: #1d6b3a; }
+  .no { background: #fde2d5; color: var(--rojo); }
+  .dato { color: var(--suave); font-size: .9rem; margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: 6px 8px; border-bottom: 1px solid var(--borde); text-align: left; }
+  td.num { font-family: ui-monospace, monospace; white-space: nowrap; }
+  .error { color: var(--rojo); }
+  .leyenda span { padding: 1px 8px; border-radius: 4px; margin-right: 4px; font-size: .8rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🗣️ Mini modelo de lenguaje</h1>
+  <label>Modelo <select id="modelo"></select></label>
+  <span id="info" class="dato"></span>
+</header>
+<main>
+  <nav>
+    <button data-pestana="autocompletar" class="activa">Autocompletar</button>
+    <button data-pestana="generar">Generar</button>
+    <button data-pestana="puntuar">Puntuar una frase</button>
+    <button data-pestana="haz">La más probable</button>
+  </nav>
+
+  <section id="autocompletar" class="activa">
+    <h2>Autocompletar</h2>
+    <p class="ayuda">Escribe y el modelo propone lo que viene después. Si estás a mitad de
+      palabra, completa esa palabra. Pulsa una opción (o <kbd>Tab</kbd> para la primera).</p>
+    <div class="fila"><input type="text" id="auto-texto" value="los gatos que duermen en el parque "
+           autocomplete="off" spellcheck="false"></div>
+    <div id="auto-contexto" class="dato"></div>
+    <div id="auto-opciones"></div>
+  </section>
+
+  <section id="generar">
+    <h2>Generar texto</h2>
+    <p class="ayuda">El modelo elige cada símbolo al azar según sus probabilidades. El color dice
+      cuánta probabilidad le daba el modelo (pasa el ratón por encima).</p>
+    <div class="fila">
+      <input type="text" id="gen-inicio" placeholder="empieza por… (opcional)" value="">
+      <label>temperatura <input type="range" id="gen-temp" min="0" max="2" step="0.1" value="1">
+        <span id="gen-temp-valor">1,0</span></label>
+      <label>top-k <input type="number" id="gen-topk" min="1" max="1000" placeholder="todos"
+             style="width:80px"></label>
+      <button class="principal" id="gen-boton">Generar</button>
+    </div>
+    <div class="leyenda dato">Probabilidad: <span style="background:#c8ecd3">alta</span>
+      <span style="background:#fff2bf">media</span><span style="background:#fdd3c0">baja</span></div>
+    <div id="gen-salida"></div>
+  </section>
+
+  <section id="puntuar">
+    <h2>Puntuar una frase</h2>
+    <p class="ayuda">Probabilidad de cada palabra según el modelo y lo que esperaba en su lugar.
+      Prueba a romper la concordancia: «los gatos que duermen en el parque come el pan.»</p>
+    <div class="fila">
+      <input type="text" id="pun-texto" value="los gatos que duermen en el parque comen el pan.">
+      <button class="principal" id="pun-boton">Puntuar</button>
+    </div>
+    <div id="pun-salida"></div>
+  </section>
+
+  <section id="haz">
+    <h2>La continuación más probable (búsqueda en haz)</h2>
+    <p class="ayuda">Mantiene las <em>ancho</em> frases a medias más probables y las alarga a la
+      vez. Con ancho 1 es la búsqueda voraz. α corrige la preferencia por las frases cortas.</p>
+    <div class="fila">
+      <input type="text" id="haz-inicio" value="los gatos que">
+      <label>ancho <input type="number" id="haz-ancho" min="1" max="20" value="5" style="width:64px"></label>
+      <label>α <input type="range" id="haz-alfa" min="0" max="2" step="0.1" value="0">
+        <span id="haz-alfa-valor">0,0</span></label>
+      <button class="principal" id="haz-boton">Buscar</button>
+    </div>
+    <div id="haz-salida"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+// --- Utilidades -----------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+let modelos = {};                       // nombre → descripción del modelo
+const modelo = () => $("modelo").value;
+const nivel = () => (modelos[modelo()] || {}).nivel || "palabras";
+const coma = (x, d = 1) => x.toFixed(d).replace(".", ",");
+const pct = (p) => (p >= 0.001 ? coma(100 * p, 1) : p.toExponential(1).replace(".", ",")) + " %";
+
+async function api(ruta, datos) {
+  const opciones = datos === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(datos)};
+  const r = await fetch(ruta, opciones);
+  const cuerpo = await r.json();
+  if (!r.ok) throw new Error(cuerpo.error || "Error del servidor");
+  return cuerpo;
+}
+
+function escapar(texto) {
+  const div = document.createElement("div");
+  div.textContent = texto;
+  return div.innerHTML;
+}
+
+// Color según la probabilidad (escala logarítmica): verde = probable, rojo = improbable
+function color(p) {
+  if (p === null) return "#eee";
+  const t = Math.max(0, Math.min(1, 1 + Math.log10(Math.max(p, 1e-6)) / 3));  // 0,001 → 0; 1 → 1
+  const tono = 15 + t * 120;
+  return `hsl(${tono}, 70%, 85%)`;
+}
+
+// Espacio antes de un símbolo al unir palabras (como unir() en corpus.py)
+function separador(anterior, simbolo) {
+  if (nivel() === "caracteres" || anterior === null) return "";
+  if (simbolo === "</s>" || /^[.,;:!?)\]]$/.test(simbolo) || /^[¿¡(\[]$/.test(anterior)) return "";
+  return " ";
+}
+
+function token(simbolo, p, titulo) {
+  const s = document.createElement("span");
+  s.className = "tok";
+  s.textContent = simbolo === "</s>" ? "⏎" : simbolo;
+  s.style.background = color(p);
+  s.title = titulo;
+  return s;
+}
+
+function marcaGramatical(g) {
+  if (g === null || g === undefined) return "";
+  return g ? '<span class="marca si">✓ gramatical</span>'
+           : '<span class="marca no">✗ no gramatical</span>';
+}
+
+function mostrarError(contenedor, error) {
+  contenedor.innerHTML = `<p class="error">${escapar(error.message)}</p>`;
+}
+
+// --- Pestañas -------------------------------------------------------------------------------
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button, section").forEach((e) => e.classList.remove("activa"));
+  b.classList.add("activa");
+  $(b.dataset.pestana).classList.add("activa");
+}));
+
+// Al cambiar de modelo se ponen ejemplos que tengan sentido para su corpus
+const EJEMPLOS = {
+  palabras: {auto: "los gatos que duermen en el parque ", pun: "los gatos que duermen en el parque comen el pan.",
+             haz: "los gatos que"},
+  caracteres: {auto: "El model", pun: "El modelo aprende a predecir la siguiente letra.", haz: "El proyecto"},
+};
+
+$("modelo").addEventListener("change", () => {
+  const m = modelos[modelo()];
+  $("info").textContent = `${m.descripcion} · perplejidad en test ${coma(m.perplejidad, 2)}`;
+  const e = EJEMPLOS[m.nivel];
+  $("auto-texto").value = e.auto; $("pun-texto").value = e.pun; $("haz-inicio").value = e.haz;
+  $("gen-salida").innerHTML = ""; $("pun-salida").innerHTML = ""; $("haz-salida").innerHTML = "";
+  autocompletar();
+});
+
+// --- Autocompletar --------------------------------------------------------------------------
+let espera = null, ultimas = [];
+async function autocompletar() {
+  const texto = $("auto-texto").value;
+  try {
+    const r = await api("/api/siguiente", {modelo: modelo(), texto, cuantas: 10});
+    if ($("auto-texto").value !== texto) return;     // ya ha cambiado: llegó tarde
+    ultimas = r.opciones.map((o) => ({...o, parcial: r.parcial}));
+    $("auto-contexto").textContent = `El modelo mira: ${r.contexto.join(" · ")}` +
+      (r.parcial ? ` · completando «${r.parcial}…»` : "");
+    const caja = $("auto-opciones");
+    caja.innerHTML = r.opciones.length ? "" : '<p class="dato">Ninguna palabra del vocabulario empieza así.</p>';
+    for (const o of ultimas) {
+      const p = o.parcial ? o.p_condicionada : o.p;
+      const b = document.createElement("button");
+      b.className = "opcion";
+      b.innerHTML = `<span class="sim">${escapar(o.simbolo === " " ? "␣" : o.simbolo === "</s>" ? "⏎ fin" : o.simbolo)}</span>` +
+        `<span class="barra" style="width:${Math.max(2, 300 * p)}px"></span><span class="pct">${pct(p)}</span>`;
+      b.addEventListener("click", () => aceptar(o));
+      caja.appendChild(b);
+    }
+  } catch (e) { mostrarError($("auto-opciones"), e); }
+}
+
+function aceptar(o) {
+  const campo = $("auto-texto");
+  if (o.simbolo === "</s>") return;
+  let texto = campo.value;
+  if (o.parcial) texto = texto.slice(0, texto.length - o.parcial.length);
+  if (nivel() === "caracteres") texto += o.simbolo;
+  else texto += (texto && !/\s$/.test(texto) && !/^[.,;:!?)]$/.test(o.simbolo) ? " " : "") + o.simbolo + " ";
+  campo.value = texto;
+  campo.focus();
+  autocompletar();
+}
+
+$("auto-texto").addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(autocompletar, 120); });
+$("auto-texto").addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && ultimas.length) { e.preventDefault(); aceptar(ultimas[0]); }
+});
+
+// --- Generar --------------------------------------------------------------------------------
+$("gen-temp").addEventListener("input", () => { $("gen-temp-valor").textContent = coma(+$("gen-temp").value); });
+
+$("gen-boton").addEventListener("click", async () => {
+  const salida = $("gen-salida");
+  const topk = $("gen-topk").value ? +$("gen-topk").value : null;
+  const semilla = Math.floor(Math.random() * 1e9);
+  try {
+    const r = await api("/api/generar", {modelo: modelo(), inicio: $("gen-inicio").value,
+      temperatura: +$("gen-temp").value, top_k: topk, semilla});
+    const div = document.createElement("div");
+    div.className = "texto";
+    let anterior = null;
+    for (const s of r.inicio) {
+      div.append(separador(anterior, s));
+      const t = document.createElement("span"); t.className = "inicio"; t.textContent = s;
+      div.append(t); anterior = s;
+    }
+    for (const paso of r.pasos) {
+      div.append(separador(anterior, paso.simbolo));
+      div.append(token(paso.simbolo, paso.p, `P = ${pct(paso.p)}`));
+      anterior = paso.simbolo;
+    }
+    if (r.p_fin === null) div.append(" …");
+    const logp = r.pasos.reduce((a, s) => a + Math.log(s.p), 0) + (r.p_fin ? Math.log(r.p_fin) : 0);
+    const caja = document.createElement("div");
+    caja.append(div);
+    caja.insertAdjacentHTML("beforeend", `<div class="dato">log P = ${coma(logp, 2)} · semilla ${semilla}` +
+      (r.p_fin === null ? " · cortada por longitud" : ` · P(fin) = ${pct(r.p_fin)}`) +
+      marcaGramatical(r.gramatical) + "</div><hr>");
+    salida.prepend(caja);
+  } catch (e) { mostrarError(salida, e); }
+});
+
+// --- Puntuar --------------------------------------------------------------------------------
+async function puntuar() {
+  const salida = $("pun-salida");
+  try {
+    const r = await api("/api/puntuar", {modelo: modelo(), texto: $("pun-texto").value});
+    const div = document.createElement("div");
+    div.className = "texto";
+    let anterior = null;
+    for (const paso of r.pasos) {
+      div.append(separador(anterior, paso.simbolo));
+      const titulo = `P(${paso.simbolo}) = ${pct(paso.p)}` + (paso.conocido ? "" : " · palabra desconocida (<unk>)") +
+        (paso.esperado !== paso.simbolo ? `\nEsperaba «${paso.esperado}» (${pct(paso.p_esperado)})` : "\nEra lo más probable");
+      const t = token(paso.simbolo, paso.p, titulo);
+      if (!paso.conocido) t.style.textDecoration = "underline wavy";
+      div.append(t);
+      anterior = paso.simbolo;
+    }
+    const peor = r.pasos.reduce((a, b) => (b.p < a.p ? b : a));
+    salida.innerHTML = "";
+    salida.append(div);
+    salida.insertAdjacentHTML("beforeend", `<div class="dato">log P = ${coma(r.logp, 2)} · perplejidad ${coma(r.perplejidad, 2)}` +
+      marcaGramatical(r.gramatical) + `</div><div class="dato">Lo más sorprendente: «${escapar(peor.simbolo)}» ` +
+      `(${pct(peor.p)}); esperaba «${escapar(peor.esperado)}» (${pct(peor.p_esperado)}).</div>`);
+  } catch (e) { mostrarError(salida, e); }
+}
+$("pun-boton").addEventListener("click", puntuar);
+$("pun-texto").addEventListener("keydown", (e) => { if (e.key === "Enter") puntuar(); });
+
+// --- Búsqueda en haz ------------------------------------------------------------------------
+$("haz-alfa").addEventListener("input", () => { $("haz-alfa-valor").textContent = coma(+$("haz-alfa").value); });
+
+async function buscar() {
+  const salida = $("haz-salida");
+  try {
+    const alfa = +$("haz-alfa").value;
+    const r = await api("/api/haz", {modelo: modelo(), inicio: $("haz-inicio").value,
+      ancho: +$("haz-ancho").value, alfa});
+    const filas = r.resultados.map((x) => `<tr><td class="num">${coma(x.logp, 2)}</td>` +
+      (alfa ? `<td class="num">${coma(x.puntuacion, 3)}</td>` : "") +
+      `<td>${escapar(x.texto)}${x.terminada ? "" : " …"}${marcaGramatical(x.gramatical)}</td></tr>`).join("");
+    salida.innerHTML = `<table><tr><th>log P</th>${alfa ? "<th>normalizada</th>" : ""}<th>frase</th></tr>${filas}</table>`;
+  } catch (e) { mostrarError(salida, e); }
+}
+$("haz-boton").addEventListener("click", buscar);
+$("haz-inicio").addEventListener("keydown", (e) => { if (e.key === "Enter") buscar(); });
+
+// --- Arranque -------------------------------------------------------------------------------
+api("/api/modelos").then((r) => {
+  for (const m of r.modelos) {
+    modelos[m.nombre] = m;
+    $("modelo").add(new Option(m.descripcion.split(",")[0] + (m.nivel === "caracteres" ? " (README)" : ""), m.nombre));
+  }
+  $("modelo").dispatchEvent(new Event("change"));
+}).catch((e) => mostrarError($("auto-opciones"), e));
+</script>
+</body>
+</html>

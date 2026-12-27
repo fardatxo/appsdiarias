@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from pathlib import Path
 
 import numpy as np
 
@@ -9,9 +10,11 @@ from lenguaje import graficas
 from lenguaje.corpus import a_simbolos, cargar, unir
 from lenguaje.concordancia import pares_minimos, precision
 from lenguaje.evaluar import (COMPARADOS, TODOS, comparar_neuronal, comparar_suavizados,
-                              crear_modelo as entrenar, curva_datos, mapa_embeddings,
-                              pureza_vecinos, tabla_calidad, tabla_perplejidad)
+                              crear_modelo as entrenar, curva_datos, experimento_haz,
+                              mapa_embeddings, prefijos_de, tabla_calidad,
+                              tabla_perplejidad)
 from lenguaje.generar import generar
+from lenguaje.haz import busqueda_haz
 from lenguaje.gramatica import es_gramatical, perplejidad_real
 from lenguaje.neuronal import Neuronal
 from lenguaje.persistencia import cargar_modelo, guardar
@@ -199,6 +202,37 @@ def cmd_vecinos(args):
         print(f"  {palabra:>10} → {vecinos}")
 
 
+def cmd_haz(args):
+    modelo, nivel, es_gramatica = modelo_y_nivel(args)
+    inicio = a_simbolos(args.inicio, nivel) if args.inicio else []
+    print(f"{modelo} · búsqueda en haz de ancho {args.ancho} · α={num(args.alfa)}\n")
+    for r in busqueda_haz(modelo, inicio, args.ancho, args.maximo, args.alfa):
+        marca = ("✓ " if es_gramatical(r["frase"]) else "✗ ") if es_gramatica else ""
+        aviso = "" if r["terminada"] else "  (sin terminar)"
+        extra = f"  ({num(r['puntuacion'])} normalizada)" if args.alfa else ""
+        print(f"  {num(r['logp']):>7}{extra}  {marca}{unir(r['frase'], nivel)}{aviso}")
+
+
+def cmd_experimento_haz(args):
+    corpus = cargar("gramatica", "palabras", args.semilla)
+    prefijos = prefijos_de(corpus.test, args.cuantos)
+    print(f"Mejor continuación de {len(prefijos)} comienzos de frases de test "
+          f"(«{' '.join(prefijos[0])}…»), α={num(args.alfa)}\n")
+    print(f"{'modelo':<10} {'ancho':>9} {'log P':>7} {'gramaticales':>13} {'longitud':>9}")
+    for etiqueta, modelo in modelos_haz(corpus):
+        for f in experimento_haz(modelo, prefijos, alfa=args.alfa, semilla=args.semilla):
+            print(f"{etiqueta:<10} {str(f['ancho']):>9} {num(f['logp']):>7} "
+                  f"{num(100 * f['gramaticales'], 0) + ' %':>13} {num(f['longitud'], 1):>9}")
+        print()
+
+
+def modelos_haz(corpus):
+    """Los modelos que se comparan en el experimento de la búsqueda en haz."""
+    return [("KN n=3", entrenar(3, "kn", corpus.train, corpus.val)),
+            ("KN n=5", entrenar(5, "kn", corpus.train, corpus.val)),
+            ("red c=8", Neuronal(contexto=8).entrenar(corpus.train, corpus.val))]
+
+
 def cmd_graficas(args):
     corpus = cargar("gramatica", "palabras", args.semilla)
     real = perplejidad_real(corpus.test, corpus.logps_test)
@@ -235,8 +269,19 @@ def cmd_graficas(args):
     pares = pares_minimos()
     rutas.append(graficas.concordancia([(e, precision(m, pares))
                                         for e, m in modelos_concordancia(corpus)]))
+    # Día 4: la búsqueda en haz
+    prefijos = prefijos_de(corpus.test)
+    rutas.append(graficas.busqueda_haz({e: {a: experimento_haz(m, prefijos, alfa=a)
+                                            for a in (0, 1)}
+                                        for e, m in modelos_haz(corpus)}))
     for ruta in rutas:
         print(f"Guardada {ruta.relative_to(ruta.parent.parent)}")
+
+
+def cmd_web(args):
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "web"))
+    from servidor import servir
+    servir(args.puerto, args.semilla)
 
 
 def crear_parser():
@@ -306,6 +351,23 @@ def crear_parser():
     p.add_argument("--cuantas", type=int, default=8)
     p.set_defaults(funcion=cmd_siguiente)
 
+    p = sub.add_parser("haz", help="las continuaciones más probables (búsqueda en haz)")
+    con_corpus(p)
+    con_modelo(p)
+    con_cargar(p)
+    p.add_argument("inicio", nargs="?", default="", help="texto con el que empieza la frase")
+    p.add_argument("--ancho", type=int, default=5, help="frases que se mantienen (5)")
+    p.add_argument("--alfa", type=float, default=0.0,
+                   help="normalización por longitud: 0 = ninguna, 1 = media por símbolo")
+    p.add_argument("--maximo", type=int, default=40, help="símbolos como mucho (40)")
+    p.set_defaults(funcion=cmd_haz)
+
+    p = sub.add_parser("experimento-haz", help="voraz frente a haz, y frente a muestrear")
+    p.add_argument("--cuantos", type=int, default=100, help="comienzos de frase (100)")
+    p.add_argument("--alfa", type=float, default=0.0)
+    p.add_argument("--semilla", type=int, default=0)
+    p.set_defaults(funcion=cmd_experimento_haz)
+
     p = sub.add_parser("calidad", help="¿cuántas frases inventadas son gramaticales?")
     p.add_argument("--n-max", type=int, default=5)
     p.add_argument("--cuantas", type=int, default=500)
@@ -337,6 +399,11 @@ def crear_parser():
     p.add_argument("--contexto", type=int, default=8)
     p.add_argument("--cuantas", type=int, default=5)
     p.set_defaults(funcion=cmd_vecinos)
+
+    p = sub.add_parser("web", help="demo web en http://localhost:8000")
+    p.add_argument("--puerto", type=int, default=8000)
+    p.add_argument("--semilla", type=int, default=0)
+    p.set_defaults(funcion=cmd_web)
 
     p = sub.add_parser("graficas", help="regenerar las gráficas de graficas/")
     p.add_argument("--semilla", type=int, default=0)

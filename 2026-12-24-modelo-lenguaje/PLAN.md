@@ -61,6 +61,14 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   Kneser-Ney con peso elegido en validación, que gana en texto real (README palabras
   75,47 → 67,51; caracteres 4,51 → 4,32); modelos en `.npz`; CLI `neuronal`,
   `concordancia`, `vecinos` y `--suavizado neuronal|mezcla`; 3 gráficas; 35 tests nuevos.
-- [ ] **Día 4 (dom 2026-12-27)** — Demo web con `http.server` (autocompletar mientras se
-  escribe, generar con temperatura y ver la probabilidad de cada palabra), búsqueda en haz
-  (*beam search*) para la frase más probable, pulido, más tests y README final.
+- [x] **Día 4 (dom 2026-12-27)** — Búsqueda voraz y en haz (*beam search*) con
+  normalización por longitud α, comprobada con fuerza bruta; experimento con 100 comienzos
+  de frase: más ancho = frases más probables pero más cortas (KN n=3: 5,5 → 3,3 palabras);
+  con α=1 la red da 100 % de frases gramaticales frente al 61 % de KN n=3, y la frase más
+  probable de KN ni siquiera es gramatical («los gatos que duermen en el mercado.»);
+  `generar_con_probs`; demo web con `http.server` y página sin librerías (autocompletar
+  mientras se escribe, incluso a mitad de palabra; generar con temperatura y top-k y la
+  probabilidad de cada palabra en color; puntuar una frase con lo que esperaba el modelo;
+  búsqueda en haz) con validación de peticiones; CLI `haz`, `experimento-haz` y `web`;
+  gráfica del haz y captura de la demo; 45 tests nuevos (175 en total) y README final con
+  "qué se aprende".

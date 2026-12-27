@@ -181,3 +181,48 @@ def pureza_vecinos(red, k=3):
             total += 1
             buenos += categoria(vecino) == categoria(s)
     return buenos / total
+
+
+# --- Día 4: búsqueda en haz ------------------------------------------------------------------
+
+def prefijos_de(frases, cuantos=100):
+    """Comienzos de frases de test (2 o 3 palabras), sin repetir, para continuar."""
+    vistos, prefijos = set(), []
+    for i, frase in enumerate(frases):
+        p = tuple(frase[:2 + i % 2])
+        if p not in vistos:
+            vistos.add(p)
+            prefijos.append(list(p))
+        if len(prefijos) == cuantos:
+            break
+    return prefijos
+
+
+def experimento_haz(modelo, prefijos, anchos=(1, 2, 4, 8, 16), alfa=0.0, semilla=0):
+    """Para cada ancho: log P media de la mejor continuación, % gramatical y longitud.
+
+    Se añade una fila "muestreo" (temperatura 1) para comparar: las frases muestreadas son
+    mucho menos probables que la mejor, y sin embargo igual de correctas o más.
+    """
+    from .haz import busqueda_haz
+    filas = []
+    for ancho in anchos:
+        mejores = [busqueda_haz(modelo, p, ancho, alfa=alfa)[0] for p in prefijos]
+        filas.append({
+            "ancho": ancho,
+            "logp": float(np.mean([m["logp"] for m in mejores])),
+            "gramaticales": float(np.mean([es_gramatical(m["frase"]) for m in mejores])),
+            "longitud": float(np.mean([m["longitud"] for m in mejores])),
+            "distintas": len({tuple(m["frase"]) for m in mejores}) / len(mejores),
+        })
+    from .generar import generar_con_probs
+    rng = np.random.default_rng(semilla)
+    muestras = [generar_con_probs(modelo, rng, p) for p in prefijos]
+    filas.append({
+        "ancho": "muestreo",
+        "logp": float(np.mean([sum(np.log(q)) for _, q in muestras if q[-1] is not None])),
+        "gramaticales": float(np.mean([es_gramatical(f) for f, _ in muestras])),
+        "longitud": float(np.mean([len(q) for _, q in muestras])),
+        "distintas": len({tuple(f) for f, _ in muestras}) / len(muestras),
+    })
+    return filas

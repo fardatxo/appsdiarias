@@ -1,13 +1,25 @@
 # modelo-lenguaje 🗣️
 
-> 🚧 Proyecto en curso (día 3 de 4). Plan e hitos en [PLAN.md](PLAN.md).
+> ✅ Proyecto terminado (4 días). Plan e hitos en [PLAN.md](PLAN.md).
 
 Un **mini modelo de lenguaje desde cero** en Python: aprende de un montón de frases qué
 palabra (o qué letra) suele venir después de otras, y con eso puntúa frases, autocompleta e
 inventa texto nuevo. Es la misma pregunta que se hacen los grandes modelos de lenguaje
 —*¿qué viene después?*— pero a escala de juguete, para entender cada pieza.
 
-Tecnologías: Python 3, numpy (también para la red neuronal, sin PyTorch), matplotlib y pytest.
+Tecnologías: Python 3, numpy (también para la red neuronal, sin PyTorch), matplotlib, pytest
+y `http.server` de la librería estándar para la demo web.
+
+Lo que hay dentro, de lo más sencillo a lo más avanzado:
+
+1. **n-gramas** que cuentan qué palabra sigue a cuál, con suavizado sencillo (día 1).
+2. **Suavizado de verdad**: interpolación con EM, *backoff* y Kneser-Ney (día 2).
+3. Una **red neuronal con embeddings** hecha a mano con numpy, que aprende la concordancia
+   a larga distancia que los n-gramas no ven (día 3).
+4. **Búsqueda en haz** para encontrar la frase más probable y una **demo web** para jugar
+   con todo: autocompletar, generar, puntuar frases (día 4).
+
+![Demo web](graficas/demo_web.png)
 
 ## La idea: predecir lo siguiente
 
@@ -412,6 +424,90 @@ python main.py neuronal --corpus readmes --nivel caracteres --n-kn 8 --oculta 12
 La lección: una red necesita **datos** para aprovechar su flexibilidad. Con poco texto, el
 mejor resultado sale de combinarla con el método clásico, no de sustituirlo.
 
+## Día 4: la frase más probable y la demo web
+
+### Búsqueda en haz (*beam search*)
+
+Generar muestreando (días 1-3) da frases variadas. Pero a veces se quiere **la mejor**: la
+continuación con mayor probabilidad según el modelo. Probar todas es imposible (con 50
+palabras y frases de 10, 50¹⁰ combinaciones), así que hay atajos (`lenguaje/haz.py`):
+
+- **Voraz** (*greedy*): en cada paso, la palabra más probable. Una buena palabra ahora puede
+  llevar a un final malo.
+- **En haz** de ancho B: se mantienen las B frases a medias más probables; en cada paso se
+  alarga cada una con sus B mejores palabras y de las B·B candidatas se quedan las B mejores.
+  Con B=1 es la voraz. No es exacta, pero cuanto más ancho menos se equivoca (un test lo
+  compara con la fuerza bruta en un vocabulario diminuto).
+
+```text
+$ python main.py haz --suavizado neuronal -n 9 "los gatos que" --ancho 3
+   -9,13  ✓ los gatos que duermen en el jardín miran el pan.
+   -9,19  ✓ los gatos que duermen en el jardín comen el pan.
+   -9,20  ✓ los gatos que duermen por el jardín miran el pan.
+
+$ python main.py haz "los gatos que" --ancho 3          # Kneser-Ney, trigramas
+   -4,79  ✗ los gatos que duermen en el mercado.
+   -4,81  ✗ los gatos que cantan hacia la casa.
+   -4,83  ✗ los gatos que duermen en el jardín.
+```
+
+La frase **más probable** para Kneser-Ney ni siquiera es gramatical: se ha olvidado del
+verbo principal. Un trigrama solo ve "el mercado" cuando decide si poner el punto, así que
+no sabe que la oración de relativa sigue abierta. La red, con 8 palabras de contexto, sí.
+
+**Experimento** (`python main.py experimento-haz`): la mejor continuación de 100 comienzos
+de frases de test («un perro…», «unas niñas felices…»), según el ancho del haz:
+
+| modelo | voraz (B=1) | B=4 | B=16 | muestrear (T=1) |
+|---|---|---|---|---|
+| KN n=3: log P media | −4,59 | −3,50 | −2,77 | −8,47 |
+| KN n=3: gramaticales | 40 % | 75 % | 93 % | 73 % |
+| KN n=5: gramaticales | 56 % | 80 % | 92 % | 80 % |
+| **red c=8: log P media** | −7,13 | −5,94 | −3,39 | −8,36 |
+| **red c=8: gramaticales** | **100 %** | **100 %** | **100 %** | 93 % |
+
+![Búsqueda en haz](graficas/haz.png)
+
+- Más ancho = frases más probables (izquierda), como se esperaba.
+- Pero también **más cortas** (derecha, líneas continuas): de 5,5 a 3,3 palabras con KN.
+  Cada palabra multiplica la probabilidad por un número menor que 1, así que "un perro
+  duerme." siempre gana a cualquier frase larga. Parte de la "mejora" de gramaticalidad de
+  Kneser-Ney con B=16 viene de ahí: es difícil equivocarse en tres palabras.
+- La corrección habitual es dividir por la longitud: `puntuación = log P / longitud^α`.
+  Con `--alfa 1` (líneas discontinuas) las frases ya no se acortan, y entonces Kneser-Ney
+  se queda en un 61 % de frases gramaticales (n=3) frente al **100 %** de la red.
+- La frase más probable **no es una frase típica**: las muestreadas tienen una log P mucho
+  más baja (−8,4 frente a −3,4) y sin embargo la red acierta el 93 % de las veces. Por eso los
+  modelos de lenguaje usan haz para traducir (hay una respuesta "correcta") y muestreo con
+  temperatura para escribir (se quiere variedad).
+
+### Demo web
+
+```bash
+python main.py web            # o: python web/servidor.py   →   http://localhost:8000
+```
+
+Al arrancar entrena tres modelos (unos 6 segundos): la red neuronal y Kneser-Ney en la
+gramática de juguete, y un Kneser-Ney de 7-gramas de caracteres con los README del repo.
+Cuatro pestañas:
+
+- **Autocompletar**: mientras escribes, las 10 palabras (o letras) más probables con su
+  barra. Si estás a mitad de palabra («los ga») completa esa palabra repartiendo la
+  probabilidad solo entre las que empiezan así: P(gatos | los, empieza por "ga") = 99,96 %.
+  Clic o <kbd>Tab</kbd> para aceptar.
+- **Generar**: con temperatura y top-k; cada palabra se colorea según la probabilidad que le
+  daba el modelo (verde = la esperaba, rojo = la eligió el azar) y se marca ✓/✗ si es
+  gramatical.
+- **Puntuar una frase**: probabilidad de cada palabra y qué esperaba el modelo en su lugar.
+  Con «los gatos que duermen en el parque **come** el pan.» la red señala «come» (0,2 %)
+  y dice que esperaba «comen» (14,3 %).
+- **La más probable**: la búsqueda en haz con su ancho y su α.
+
+El servidor (`web/servidor.py`) solo usa `http.server`; la lógica está en una clase `Demo`
+sin nada de HTTP, que se prueba aparte. Comprueba cada petición (tipos, rangos, tamaño
+máximo) y responde con errores JSON en español. La página es HTML + JavaScript sin
+librerías.
+
 ## Cómo ejecutarlo
 
 ```bash
@@ -430,8 +526,12 @@ python main.py neuronal                                 # red neuronal frente a 
 python main.py concordancia                             # pares mínimos comen/come
 python main.py vecinos gato come casa                   # embeddings más parecidos
 python main.py guardar -n 9 --suavizado neuronal modelos/red.npz
+python main.py haz "los gatos que" --ancho 5            # la continuación más probable
+python main.py haz --suavizado neuronal -n 9 "el perro" --alfa 1
+python main.py experimento-haz                          # voraz, haz y muestreo
+python main.py web                                      # demo en http://localhost:8000
 python main.py graficas                                 # regenera graficas/ (~1 minuto)
-python -m pytest -q                                     # 130 tests
+python -m pytest -q                                     # 175 tests
 ```
 
 Opciones de los modelos: `-n` (tamaño del n-grama),
@@ -451,12 +551,32 @@ lenguaje/persistencia.py guardar y cargar modelos en JSON (o .npz si son neurona
 lenguaje/neuronal.py     red con embeddings + tanh + softmax, backprop a mano, Adam, parada temprana
 lenguaje/mezcla.py       mezcla de la red con Kneser-Ney (peso elegido en validación)
 lenguaje/concordancia.py pares mínimos para medir la concordancia a larga distancia
-lenguaje/generar.py      muestreo con temperatura y top-k
+lenguaje/generar.py      muestreo con temperatura y top-k (y la probabilidad de cada elección)
+lenguaje/haz.py          búsqueda voraz y en haz, con normalización por longitud
 lenguaje/evaluar.py      crear modelos por nombre, elegir k, comparar, calidad, mapa de embeddings
 lenguaje/graficas.py     gráficas PNG
 herramientas/preparar_corpus.py   crea datos/readmes.txt a partir de los README del repo
-tests/                   pytest
+web/servidor.py          demo web: clase Demo (lógica) + http.server (API JSON)
+web/index.html           la página: autocompletar, generar, puntuar y haz
+tests/                   pytest (un fichero por día)
 ```
 
 Todo es reproducible: las frases, las particiones, los pesos iniciales de la red, el orden de
 los mini-lotes y la generación usan semillas fijas.
+
+## Qué se aprende
+
+- **Un modelo de lenguaje es una distribución de probabilidad sobre lo siguiente.** Con
+  eso se puntúan frases, se autocompleta, se genera texto y se busca la frase más probable.
+  Los grandes modelos actuales hacen exactamente esto, solo que a escala gigante.
+- **La perplejidad mide lo bien que predice** ("entre cuántas palabras duda"), siempre en
+  datos que no ha visto. Tener una fuente con probabilidad exacta (la gramática de juguete)
+  permite saber cuánto falta para el modelo perfecto: KN 4,98, red 4,49, mínimo 4,38.
+- **El suavizado es lo que hace funcionar a los n-gramas**: lo no visto no puede valer 0.
+  Combinar órdenes (interpolación con EM, Kneser-Ney) gana con mucho a sumar k.
+- **Los embeddings generalizan**: una red que aprende un vector por palabra comparte lo
+  aprendido entre palabras parecidas y puede mirar lejos sin que el número de contextos
+  explote. Así aprende la concordancia a 4 palabras (100 % frente a 59 %), pero necesita
+  datos: con poco texto real gana mezclarla con Kneser-Ney.
+- **Decodificar también es un problema**: la frase más probable (haz) no es la más natural,
+  favorece las frases cortas (se corrige con α) y es distinta de muestrear con temperatura.

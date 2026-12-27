@@ -31,10 +31,15 @@ def ajustar(p, temperatura=1.0, top_k=None):
     return q / q.sum()
 
 
-def generar(modelo, rng, inicio=(), temperatura=1.0, top_k=None, maximo=60,
-            sin_desconocidos=True):
-    """Genera una frase (lista de símbolos) que empieza por `inicio`."""
-    frase = list(inicio)
+def generar_con_probs(modelo, rng, inicio=(), temperatura=1.0, top_k=None, maximo=60,
+                      sin_desconocidos=True):
+    """Como `generar`, pero devuelve también la probabilidad de cada símbolo elegido.
+
+    La probabilidad es la del modelo *sin* retocar (antes de temperatura y top-k): así se
+    ve si el modelo eligió algo que de verdad le parecía probable o si fue el azar. La
+    última entrada es la del fin de frase (o None si se cortó por longitud).
+    """
+    frase, probs = list(inicio), []
     for _ in range(maximo):
         p = modelo.distribucion(modelo.contexto_de(frase))
         if sin_desconocidos and p[modelo.vocab.desconocido] < 1:
@@ -43,8 +48,16 @@ def generar(modelo, rng, inicio=(), temperatura=1.0, top_k=None, maximo=60,
             p[modelo.vocab.desconocido] = 0.0
             p /= p.sum()
         i = int(rng.choice(len(p), p=ajustar(p, temperatura, top_k)))
-        simbolo = modelo.vocab.simbolos[i]
-        if simbolo == FIN:
-            break
-        frase.append(simbolo)
-    return frase
+        probs.append(float(p[i]))
+        if modelo.vocab.simbolos[i] == FIN:
+            return frase, probs
+        frase.append(modelo.vocab.simbolos[i])
+    probs.append(None)
+    return frase, probs
+
+
+def generar(modelo, rng, inicio=(), temperatura=1.0, top_k=None, maximo=60,
+            sin_desconocidos=True):
+    """Genera una frase (lista de símbolos) que empieza por `inicio`."""
+    return generar_con_probs(modelo, rng, inicio, temperatura, top_k, maximo,
+                             sin_desconocidos)[0]
