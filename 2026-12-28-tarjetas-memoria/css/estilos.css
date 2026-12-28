@@ -1,0 +1,119 @@
+/* estilos.css — Tema claro sencillo, adaptable a móvil */
+:root {
+  --fondo: #f5f6fa;
+  --panel: #ffffff;
+  --texto: #1f2430;
+  --suave: #6b7280;
+  --borde: #e2e5ec;
+  --acento: #4f46e5;
+  --nueva: #2563eb;
+  --aprendiendo: #dc2626;
+  --repaso: #16a34a;
+  --peligro: #b91c1c;
+  --radio: 10px;
+}
+
+* { box-sizing: border-box; }
+/* Que el atributo hidden gane siempre a reglas como .boton { display: inline-flex } */
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--fondo);
+  color: var(--texto);
+  line-height: 1.5;
+}
+
+.cabecera {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 0.8rem 1.2rem; background: var(--panel); border-bottom: 1px solid var(--borde);
+}
+.cabecera a { color: var(--texto); text-decoration: none; font-weight: 600; }
+.cabecera nav a { color: var(--acento); }
+
+main { max-width: 860px; margin: 0 auto; padding: 1rem 1.2rem 3rem; }
+h1 { margin: 0.6rem 0; }
+h2 { font-size: 1.15rem; margin: 1.6rem 0 0.6rem; }
+a { color: var(--acento); }
+.suave { color: var(--suave); }
+.pequeño { font-size: 0.85rem; }
+
+table { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: var(--radio); overflow: hidden; }
+th, td { padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--borde); text-align: left; vertical-align: top; }
+th { font-size: 0.85rem; color: var(--suave); font-weight: 600; }
+td.num { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tabla-tarjetas td { font-size: 0.92rem; word-break: break-word; }
+
+.cifra-nueva { color: var(--nueva); }
+.cifra-aprendiendo { color: var(--aprendiendo); }
+.cifra-repaso { color: var(--repaso); }
+.estado-nueva { color: var(--nueva); }
+.estado-aprendiendo, .estado-reaprendiendo { color: var(--aprendiendo); }
+.estado-repaso { color: var(--repaso); }
+
+.boton {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  padding: 0.55rem 1rem; border: none; border-radius: 8px; cursor: pointer;
+  background: var(--acento); color: #fff; font: inherit; font-weight: 600; text-decoration: none;
+}
+.boton:hover { filter: brightness(1.08); }
+.boton:focus-visible { outline: 3px solid #a5b4fc; outline-offset: 2px; }
+.boton-pequeño { padding: 0.3rem 0.7rem; font-size: 0.9rem; }
+.boton-peligro { background: var(--peligro); }
+.fila-botones { display: flex; gap: 0.6rem; flex-wrap: wrap; margin: 1rem 0; }
+.centrado { justify-content: center; }
+
+kbd {
+  font-family: ui-monospace, monospace; font-size: 0.75em;
+  padding: 0.05rem 0.35rem; border-radius: 4px; background: rgba(0, 0, 0, 0.12);
+}
+
+.tarjeta-form {
+  background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio);
+  padding: 1rem 1.2rem; margin-top: 1.4rem; display: grid; gap: 0.7rem;
+}
+.tarjeta-form h2 { margin: 0; }
+.tarjeta-form label { display: grid; gap: 0.25rem; font-size: 0.9rem; color: var(--suave); }
+.tarjeta-form input, .tarjeta-form textarea {
+  font: inherit; color: var(--texto); padding: 0.5rem 0.6rem;
+  border: 1px solid var(--borde); border-radius: 6px; resize: vertical;
+}
+.tarjeta-form .boton { justify-self: start; }
+
+.resumen { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.pastilla {
+  background: var(--panel); border: 1px solid var(--borde); border-radius: 999px;
+  padding: 0.2rem 0.75rem; font-size: 0.9rem; font-weight: 600;
+}
+
+/* Sesión de estudio */
+.contador-estudio { text-align: center; font-weight: 700; font-size: 1.1rem; margin-bottom: 0.6rem; }
+.carta {
+  background: var(--panel); border: 1px solid var(--borde); border-radius: 14px;
+  padding: 2rem 1.5rem; min-height: 220px; text-align: center;
+  box-shadow: 0 4px 18px rgba(31, 36, 48, 0.06);
+}
+.carta-texto { font-size: 1.35rem; white-space: pre-wrap; word-break: break-word; }
+.carta hr { border: none; border-top: 1px dashed var(--borde); margin: 1.4rem 0; }
+.botones-nota { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-top: 1rem; }
+.botones-nota .boton { flex-direction: column; gap: 0.1rem; padding: 0.6rem 0.4rem; }
+.botones-nota small { font-weight: 400; opacity: 0.9; }
+.nota-1 { background: #dc2626; }
+.nota-2 { background: #d97706; }
+.nota-3 { background: #16a34a; }
+.nota-4 { background: #2563eb; }
+
+.fin { text-align: center; padding: 2rem 1rem; }
+
+.aviso {
+  position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%);
+  background: #1f2430; color: #fff; padding: 0.6rem 1.1rem; border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); z-index: 10;
+}
+
+@media (max-width: 560px) {
+  .botones-nota { grid-template-columns: repeat(2, 1fr); }
+  .carta-texto { font-size: 1.15rem; }
+  th, td { padding: 0.5rem; }
+}

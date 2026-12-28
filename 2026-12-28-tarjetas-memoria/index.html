@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tarjetas de memoria</title>
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+  <header class="cabecera">
+    <a href="#/" class="logo">🧠 Tarjetas de memoria</a>
+    <nav><a href="#/">Mazos</a></nav>
+  </header>
+
+  <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
+
+  <main id="app">
+    <!-- Vista: lista de mazos -->
+    <section id="vista-mazos" class="vista" hidden>
+      <h1>Tus mazos</h1>
+      <table class="tabla-mazos">
+        <thead>
+          <tr><th>Mazo</th><th title="Nuevas para hoy">Nuevas</th><th title="Aprendiendo">Aprend.</th><th title="Por repasar">Repasar</th><th></th></tr>
+        </thead>
+        <tbody id="cuerpo-mazos"></tbody>
+      </table>
+      <p id="sin-mazos" class="suave" hidden>Todavía no tienes mazos. Crea uno abajo.</p>
+
+      <form id="form-mazo" class="tarjeta-form">
+        <h2>Nuevo mazo</h2>
+        <label>Nombre <input name="nombre" required maxlength="80" placeholder="Ej.: Inglés, verbos irregulares"></label>
+        <label>Descripción <input name="descripcion" maxlength="300" placeholder="Opcional"></label>
+        <label>Tarjetas nuevas al día <input name="limite" type="number" min="0" max="999" value="20"></label>
+        <button class="boton" type="submit">Crear mazo</button>
+      </form>
+    </section>
+
+    <!-- Vista: detalle de un mazo -->
+    <section id="vista-mazo" class="vista" hidden>
+      <p><a href="#/">← Mazos</a></p>
+      <h1 id="mazo-nombre"></h1>
+      <p id="mazo-descripcion" class="suave"></p>
+      <div class="resumen" id="mazo-resumen"></div>
+      <div class="fila-botones">
+        <a id="boton-estudiar" class="boton" href="#">Estudiar ahora</a>
+        <button id="boton-borrar-mazo" class="boton boton-peligro" type="button">Borrar mazo</button>
+      </div>
+
+      <form id="form-tarjeta" class="tarjeta-form">
+        <h2>Añadir tarjeta</h2>
+        <label>Pregunta (anverso) <textarea name="anverso" required rows="2" maxlength="2000"></textarea></label>
+        <label>Respuesta (reverso) <textarea name="reverso" required rows="2" maxlength="2000"></textarea></label>
+        <button class="boton" type="submit">Añadir</button>
+        <span class="suave">Consejo: <kbd>Ctrl</kbd> + <kbd>Enter</kbd> también añade.</span>
+      </form>
+
+      <h2>Tarjetas</h2>
+      <table class="tabla-tarjetas">
+        <thead><tr><th>Pregunta</th><th>Respuesta</th><th>Estado</th><th>Próximo repaso</th></tr></thead>
+        <tbody id="cuerpo-tarjetas"></tbody>
+      </table>
+    </section>
+
+    <!-- Vista: sesión de estudio -->
+    <section id="vista-estudio" class="vista" hidden>
+      <p><a id="volver-mazo" href="#/">← Volver al mazo</a></p>
+      <div class="contador-estudio" id="contador-estudio"></div>
+
+      <div id="zona-tarjeta">
+        <div class="carta">
+          <div id="carta-anverso" class="carta-texto"></div>
+          <hr id="carta-separador" hidden>
+          <div id="carta-reverso" class="carta-texto" hidden></div>
+        </div>
+        <div class="fila-botones centrado">
+          <button id="boton-mostrar" class="boton" type="button">Mostrar respuesta <kbd>Espacio</kbd></button>
+        </div>
+        <div id="botones-nota" class="botones-nota" hidden>
+          <button class="boton nota-1" data-nota="1" type="button"><small data-prev="1"></small>Otra vez <kbd>1</kbd></button>
+          <button class="boton nota-2" data-nota="2" type="button"><small data-prev="2"></small>Difícil <kbd>2</kbd></button>
+          <button class="boton nota-3" data-nota="3" type="button"><small data-prev="3"></small>Bien <kbd>3</kbd></button>
+          <button class="boton nota-4" data-nota="4" type="button"><small data-prev="4"></small>Fácil <kbd>4</kbd></button>
+        </div>
+      </div>
+
+      <div id="fin-estudio" class="fin" hidden>
+        <h2>🎉 ¡Has terminado por hoy!</h2>
+        <p id="fin-detalle" class="suave"></p>
+        <a id="fin-volver" class="boton" href="#/">Volver</a>
+      </div>
+    </section>
+
+    <!-- Vista: no encontrado -->
+    <section id="vista-404" class="vista" hidden>
+      <h1>No encontrado</h1>
+      <p>Ese mazo no existe. <a href="#/">Volver a los mazos</a></p>
+    </section>
+  </main>
+
+  <script src="js/srs.js"></script>
+  <script src="js/datos.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
