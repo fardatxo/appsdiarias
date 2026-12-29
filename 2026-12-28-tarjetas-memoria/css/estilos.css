@@ -112,7 +112,48 @@ kbd {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); z-index: 10;
 }
 
+/* Día 2: gestión, buscador, importar y copia */
+.cabecera nav { display: flex; gap: 1rem; flex-wrap: wrap; }
+.boton-secundario { background: #e7e8f3; color: var(--texto); }
+.acciones { white-space: nowrap; text-align: right; }
+.acciones button {
+  border: none; background: none; cursor: pointer; font: inherit; font-size: 0.85rem;
+  color: var(--acento); padding: 0.1rem 0.3rem;
+}
+.acciones button.peligro { color: var(--peligro); }
+tr.suspendida td { opacity: 0.55; }
+.etiqueta-suspendida { white-space: nowrap; font-size: 0.75rem; background: #fde68a; color: #78350f; border-radius: 4px; padding: 0 0.3rem; margin-left: 0.3rem; }
+details.tarjeta-form summary { cursor: pointer; list-style: none; }
+details.tarjeta-form summary::-webkit-details-marker { display: none; }
+details.tarjeta-form summary h2 { display: inline; }
+details.tarjeta-form summary h2::before { content: '▸ '; }
+details[open].tarjeta-form summary h2::before { content: '▾ '; }
+.fila-opciones { display: flex; gap: 1rem; flex-wrap: wrap; align-items: end; }
+.tarjeta-form select, .barra-busqueda input, .barra-busqueda select {
+  font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--borde); border-radius: 6px; background: #fff;
+}
+.tarjeta-form label.casilla { display: flex; gap: 0.4rem; align-items: center; color: var(--texto); }
+.informe { font-size: 0.9rem; background: var(--fondo); border-radius: 6px; padding: 0.6rem 0.8rem; }
+.informe ul { margin: 0.3rem 0 0; padding-left: 1.2rem; max-height: 12rem; overflow: auto; }
+.informe .mal { color: var(--peligro); }
+.barra-busqueda { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.6rem 0; }
+.barra-busqueda input { flex: 1 1 260px; }
+mark { background: #fef08a; padding: 0 1px; border-radius: 2px; }
+.acciones-estudio { margin: 0.4rem 0 0.8rem; }
+dialog { border: none; border-radius: 14px; padding: 0; width: min(560px, 94vw); }
+dialog::backdrop { background: rgba(15, 18, 30, 0.45); }
+dialog .tarjeta-form { margin: 0; border: none; }
+code { font-family: ui-monospace, monospace; font-size: 0.9em; background: rgba(0,0,0,0.06); padding: 0 0.25rem; border-radius: 4px; }
+
 @media (max-width: 560px) {
+  /* En móvil las tablas de tarjetas pasan a "fichas" apiladas */
+  .tabla-tarjetas thead { display: none; }
+  .tabla-tarjetas tr { display: block; border-bottom: 1px solid var(--borde); padding: 0.4rem 0; }
+  .tabla-tarjetas td { display: block; border: none; padding: 0.15rem 0.7rem; }
+  .tabla-tarjetas td:first-child { font-weight: 600; }
+  .tabla-tarjetas td.acciones { text-align: left; }
+  .cabecera { flex-wrap: wrap; gap: 0.4rem; }
+  .cabecera nav { gap: 0.7rem; font-size: 0.9rem; }
   .botones-nota { grid-template-columns: repeat(2, 1fr); }
   .carta-texto { font-size: 1.15rem; }
   th, td { padding: 0.5rem; }

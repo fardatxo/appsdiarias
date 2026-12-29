@@ -1,6 +1,6 @@
 # 🧠 Tarjetas de memoria (repetición espaciada)
 
-> 🚧 Proyecto en curso (día 1 de 3). Ver [PLAN.md](PLAN.md).
+> 🚧 Proyecto en curso (día 2 de 3). Ver [PLAN.md](PLAN.md).
 
 App web para estudiar con **tarjetas de memoria** (pregunta por delante, respuesta por detrás)
 que decide **cuándo** repasar cada una, como Anki. HTML, CSS y JavaScript puro: sin
@@ -17,14 +17,41 @@ frameworks, sin build, sin servidor.
 
 Todo se guarda en el navegador (`localStorage`).
 
+### Atajos durante el estudio
+
+| Tecla | Acción |
+|---|---|
+| `Espacio` / `Enter` | Mostrar respuesta; con la respuesta visible, **Bien** |
+| `1` `2` `3` `4` | Otra vez, Difícil, Bien, Fácil |
+| `Z` o `Ctrl+Z` | Deshacer la última respuesta (hasta 20 hacia atrás) |
+| `S` | Suspender la tarjeta: deja de salir, pero conserva su progreso |
+| `E` | Editar la tarjeta que estás viendo |
+
+## Gestionar tarjetas
+
+- **En cada mazo**: editar el mazo (nombre, descripción, nuevas al día) y, en cada tarjeta,
+  *Editar* (también moverla a otro mazo o reiniciar su progreso), *Suspender/Reactivar* y *Borrar*.
+- **Buscar** (`#/buscar`): busca en todas las tarjetas a la vez. Todas las palabras deben
+  aparecer, en la pregunta o en la respuesta, sin importar acentos ni mayúsculas ("arbol"
+  encuentra "Árbol"). Filtros por mazo y por estado (nuevas, en repaso, vencidas, suspendidas...).
+- **Importar en lote**: pega o sube un CSV/TSV con una tarjeta por línea (`pregunta;respuesta`).
+  El separador se detecta solo (tabulador, `;` o `,`), se admiten comillas (`"a, b",c`), saltos
+  de línea dentro de comillas y el BOM de Excel. Las líneas malas no paran la importación: al
+  final ves un informe del tipo *"Línea 3: Falta la respuesta"*. Las preguntas repetidas se saltan.
+- **Exportar** el mazo a TSV (se abre con cualquier hoja de cálculo y se puede volver a importar).
+- **Copia de seguridad** (`#/copia`): descarga un JSON con todo (mazos, tarjetas e historial) y
+  restáuralo sustituyendo todo o **combinándolo** con lo que ya tienes (ids nuevos y nombres
+  sin chocar: *"Inglés (importado)"*).
+
 ## Tests
 
 ```bash
 node --test tests/*.test.js
 ```
 
-44 tests del algoritmo y del modelo de datos (cola de estudio, límites diarios, guardado y
-datos corruptos).
+71 tests: algoritmo, modelo de datos (cola de estudio, límites diarios, guardado y datos
+corruptos), gestión (editar, borrar, suspender, buscar, deshacer) e intercambio (parser CSV,
+importación con errores por línea, ida y vuelta exportar → importar, copias JSON).
 
 ## Cómo decide cuándo repasar (SM-2)
 
@@ -46,10 +73,11 @@ premia parte del retraso. El "día de estudio" empieza a las 4:00, para que estu
 ## Estructura
 
 ```
-index.html        vistas: mazos, detalle de mazo, estudio
+index.html        vistas: mazos, detalle de mazo, estudio, buscar, copia de seguridad
 css/estilos.css   estilos
 js/srs.js         algoritmo de repetición espaciada (puro, sin DOM)
 js/datos.js       mazos, tarjetas, historial, cola de estudio y guardado (puro)
+js/intercambio.js parser CSV, importar/exportar CSV y copias de seguridad JSON (puro)
 js/demo.js        mazos de ejemplo
 js/app.js         interfaz y enrutado por hash
 tests/            tests con node --test

@@ -69,7 +69,8 @@
       const celdaNombre = document.createElement('td');
       const enlace = el('a', m.nombre);
       enlace.href = '#/mazo/' + m.id;
-      celdaNombre.append(enlace, el('div', c.total + ' tarjetas', 'suave pequeño'));
+      celdaNombre.append(enlace, el('div', c.total + ' tarjetas' +
+        (c.suspendidas ? ' (' + c.suspendidas + ' suspendidas)' : ''), 'suave pequeño'));
       fila.append(
         celdaNombre,
         el('td', String(c.nuevas), 'num cifra-nueva'),
@@ -119,22 +120,231 @@
     );
     $('boton-estudiar').href = '#/estudiar/' + mazo.id;
 
+    if (c.suspendidas > 0) $('mazo-resumen').append(el('span', c.suspendidas + ' suspendidas', 'pastilla'));
+
     const cuerpo = $('cuerpo-tarjetas');
     cuerpo.replaceChildren();
+    const tarjetas = Datos.tarjetasDe(estado, mazo.id);
     // Las más recientes arriba.
-    Datos.tarjetasDe(estado, mazo.id).slice().reverse().forEach((tar) => {
+    tarjetas.slice().reverse().forEach((tar) => {
       const fila = document.createElement('tr');
+      fila.dataset.id = tar.id;
+      if (tar.suspendida) fila.classList.add('suspendida');
       fila.append(
         el('td', tar.anverso),
         el('td', tar.reverso),
-        el('td', NOMBRES_ESTADO[tar.srs.estado] || tar.srs.estado, 'estado-' + tar.srs.estado),
-        el('td', textoVence(tar.srs, t)),
+        celdaEstado(tar),
+        el('td', tar.suspendida ? '—' : textoVence(tar.srs, t)),
+        celdaAcciones(tar),
       );
       cuerpo.append(fila);
     });
+    $('sin-tarjetas').hidden = tarjetas.length > 0;
     const form = $('form-tarjeta');
     form.dataset.mazo = mazo.id;
-    $('boton-borrar-mazo').dataset.mazo = mazo.id;
+    mazoActual = mazo.id;
+    $('form-editar-mazo').hidden = true;
+  }
+
+  let mazoActual = null; // mazo que se está viendo en la vista de detalle
+
+  function celdaEstado(tar) {
+    const td = el('td', NOMBRES_ESTADO[tar.srs.estado] || tar.srs.estado, 'estado-' + tar.srs.estado);
+    if (tar.suspendida) td.append(el('span', 'suspendida', 'etiqueta-suspendida'));
+    return td;
+  }
+
+  // Botones de cada fila. Usan data-accion y un único listener por tabla (delegación).
+  function celdaAcciones(tar) {
+    const td = el('td', undefined, 'acciones');
+    const boton = (texto, accion, clase) => {
+      const b = el('button', texto, clase);
+      b.type = 'button';
+      b.dataset.accion = accion;
+      b.dataset.id = tar.id;
+      return b;
+    };
+    td.append(
+      boton('Editar', 'editar'),
+      boton(tar.suspendida ? 'Reactivar' : 'Suspender', 'suspender'),
+      boton('Borrar', 'borrar', 'peligro'),
+    );
+    return td;
+  }
+
+  // Ejecuta la acción de un botón de fila; "repintar" vuelve a pintar la vista actual.
+  function accionTarjeta(ev, repintar) {
+    const b = ev.target.closest('button[data-accion]');
+    if (!b) return;
+    const tar = Datos.buscarTarjeta(estado, parseInt(b.dataset.id, 10));
+    if (!tar) return;
+    if (b.dataset.accion === 'editar') {
+      abrirEdicion(tar, repintar);
+    } else if (b.dataset.accion === 'suspender') {
+      const susp = Datos.suspender(estado, tar.id);
+      persistir();
+      repintar();
+      avisar(susp ? 'Tarjeta suspendida: no saldrá al estudiar' : 'Tarjeta reactivada');
+    } else if (b.dataset.accion === 'borrar') {
+      if (!confirm('¿Borrar la tarjeta "' + recortar(tar.anverso, 60) + '"? Se pierde su historial.')) return;
+      Datos.borrarTarjeta(estado, tar.id);
+      persistir();
+      repintar();
+      avisar('Tarjeta borrada');
+    }
+  }
+
+  function recortar(texto, n) {
+    return texto.length > n ? texto.slice(0, n - 1) + '…' : texto;
+  }
+
+  $('cuerpo-tarjetas').addEventListener('click', (ev) => {
+    accionTarjeta(ev, () => pintarMazo(Datos.buscarMazo(estado, mazoActual)));
+  });
+
+  // ---------- Editar mazo ----------
+
+  $('boton-editar-mazo').addEventListener('click', () => {
+    const mazo = Datos.buscarMazo(estado, mazoActual);
+    const f = $('form-editar-mazo');
+    f.nombre.value = mazo.nombre;
+    f.descripcion.value = mazo.descripcion || '';
+    f.limite.value = mazo.limiteNuevas;
+    f.hidden = false;
+    f.nombre.focus();
+  });
+  $('cancelar-editar-mazo').addEventListener('click', () => { $('form-editar-mazo').hidden = true; });
+  $('form-editar-mazo').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      Datos.editarMazo(estado, mazoActual, {
+        nombre: f.nombre.value,
+        descripcion: f.descripcion.value,
+        limiteNuevas: parseInt(f.limite.value, 10),
+      });
+      persistir();
+      pintarMazo(Datos.buscarMazo(estado, mazoActual));
+      avisar('Mazo guardado');
+    } catch (e) {
+      avisar(e.message);
+    }
+  });
+
+  // ---------- Editar tarjeta (diálogo compartido) ----------
+
+  let edicion = null; // { tarjeta, repintar }
+
+  function abrirEdicion(tar, repintar) {
+    edicion = { tarjeta: tar, repintar };
+    const f = $('form-editar-tarjeta');
+    f.anverso.value = tar.anverso;
+    f.reverso.value = tar.reverso;
+    f.mazo.replaceChildren(...estado.mazos.map((m) => {
+      const o = el('option', m.nombre);
+      o.value = m.id;
+      o.selected = m.id === tar.mazoId;
+      return o;
+    }));
+    const s = tar.srs;
+    $('editar-info').textContent = s.estado === 'nueva'
+      ? 'Todavía no la has estudiado.'
+      : 'Respondida ' + s.repeticiones + ' veces · olvidada ' + s.fallos + ' · facilidad ' +
+        s.facilidad.toLocaleString('es-ES', { maximumFractionDigits: 2 }) +
+        (s.estado === 'repaso' ? ' · intervalo ' + s.intervalo + ' d' : '');
+    $('dialogo-tarjeta').showModal();
+    f.anverso.focus();
+  }
+
+  $('dialogo-tarjeta').addEventListener('close', () => {
+    const dlg = $('dialogo-tarjeta');
+    const accion = dlg.returnValue;
+    dlg.returnValue = '';
+    if (!edicion) return;
+    const { tarjeta, repintar } = edicion;
+    edicion = null;
+    const f = $('form-editar-tarjeta');
+    try {
+      if (accion === 'guardar') {
+        Datos.editarTarjeta(estado, tarjeta.id, {
+          anverso: f.anverso.value, reverso: f.reverso.value, mazoId: parseInt(f.mazo.value, 10),
+        });
+        avisar('Tarjeta guardada');
+      } else if (accion === 'reiniciar') {
+        if (!confirm('¿Olvidar el progreso de esta tarjeta? Volverá a ser nueva.')) return;
+        Datos.reiniciarTarjeta(estado, tarjeta.id);
+        avisar('Progreso reiniciado');
+      } else {
+        return; // cancelar o Escape
+      }
+      persistir();
+      repintar();
+    } catch (e) {
+      avisar(e.message);
+    }
+  });
+
+  // ---------- Importar y exportar CSV ----------
+
+  // Descarga un texto como fichero (funciona también con file://).
+  function descargar(nombre, texto, tipo) {
+    const blob = new Blob([texto], { type: tipo + ';charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = el('a');
+    a.href = url;
+    a.download = nombre;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // Nombre de fichero seguro a partir del nombre del mazo.
+  function nombreFichero(texto) {
+    return Datos.normalizar(texto).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'mazo';
+  }
+
+  $('boton-exportar-csv').addEventListener('click', () => {
+    const mazo = Datos.buscarMazo(estado, mazoActual);
+    descargar(nombreFichero(mazo.nombre) + '.tsv', Intercambio.exportarCsv(estado, mazo.id, '\t'), 'text/tab-separated-values');
+  });
+
+  function leerFichero(input) {
+    const fich = input.files && input.files[0];
+    if (!fich) return Promise.resolve(null);
+    return fich.text();
+  }
+
+  $('boton-importar').addEventListener('click', async () => {
+    const pegado = $('importar-texto').value;
+    let texto = pegado.trim() ? pegado : await leerFichero($('importar-fichero'));
+    if (!texto) { avisar('Elige un fichero o pega el texto'); return; }
+    const res = Intercambio.importarCsv(estado, mazoActual, texto, ahora(), {
+      separador: $('importar-separador').value || undefined,
+      saltarDuplicadas: $('importar-duplicadas').checked,
+    });
+    if (res.creadas > 0) persistir();
+    pintarMazo(Datos.buscarMazo(estado, mazoActual));
+    $('importar').open = true;
+    pintarInforme(res);
+    if (res.errores.length === 0) {
+      $('importar-texto').value = '';
+      $('importar-fichero').value = '';
+    }
+  });
+
+  function pintarInforme(res) {
+    const caja = $('importar-informe');
+    const partes = [res.creadas + ' tarjetas creadas'];
+    if (res.duplicadas) partes.push(res.duplicadas + ' repetidas saltadas');
+    if (res.errores.length) partes.push(res.errores.length + ' líneas con errores');
+    caja.replaceChildren(el('strong', partes.join(' · ')));
+    if (res.errores.length) {
+      const lista = el('ul');
+      res.errores.forEach((e) => lista.append(el('li', (e.linea ? 'Línea ' + e.linea + ': ' : '') + e.motivo, 'mal')));
+      caja.append(lista);
+    }
+    caja.hidden = false;
   }
 
   function anadirTarjeta() {
@@ -157,8 +367,8 @@
     if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); anadirTarjeta(); }
   });
 
-  $('boton-borrar-mazo').addEventListener('click', (ev) => {
-    const id = parseInt(ev.target.dataset.mazo, 10);
+  $('boton-borrar-mazo').addEventListener('click', () => {
+    const id = mazoActual;
     const mazo = Datos.buscarMazo(estado, id);
     if (!mazo) return;
     if (!confirm('¿Borrar el mazo "' + mazo.nombre + '" y todas sus tarjetas?')) return;
@@ -180,9 +390,13 @@
     siguienteTarjeta();
   }
 
-  function siguienteTarjeta() {
+  // "forzada": tarjeta que debe salir sí o sí (la que se acaba de deshacer).
+  function siguienteTarjeta(forzada) {
     const t = ahora();
-    const cola = Datos.colaDeEstudio(estado, sesion.mazoId, t);
+    const cola = forzada ? [forzada] : Datos.colaDeEstudio(estado, sesion.mazoId, t);
+    const puede = Datos.puedeDeshacer(estado, sesion.mazoId) && sesion.hechas > 0;
+    $('boton-deshacer').hidden = !puede;
+    $('fin-deshacer').hidden = !puede;
     const c = Datos.contadores(estado, sesion.mazoId, t);
     $('contador-estudio').replaceChildren(
       el('span', String(c.nuevas), 'cifra-nueva'), el('span', ' · '),
@@ -227,6 +441,43 @@
     });
   }
 
+  // Deshace la última respuesta de esta sesión y vuelve a enseñar esa tarjeta.
+  function deshacerUltima() {
+    if (sesion.hechas === 0) return;
+    const tar = Datos.deshacer(estado, sesion.mazoId);
+    if (!tar) return;
+    sesion.hechas--;
+    persistir();
+    siguienteTarjeta(tar);
+    avisar('Respuesta deshecha');
+  }
+
+  function suspenderActual() {
+    if (!sesion.tarjeta) return;
+    Datos.suspender(estado, sesion.tarjeta.id, true);
+    persistir();
+    avisar('Tarjeta suspendida');
+    siguienteTarjeta();
+  }
+
+  function editarActual() {
+    if (!sesion.tarjeta) return;
+    const tar = sesion.tarjeta;
+    const estabaMostrada = sesion.mostrada;
+    abrirEdicion(tar, () => {
+      // Si se ha movido a otro mazo o reiniciado, se pasa a la siguiente; si no, se repinta el texto.
+      if (tar.mazoId !== sesion.mazoId || tar.srs.estado === 'nueva') { siguienteTarjeta(); return; }
+      $('carta-anverso').textContent = tar.anverso;
+      $('carta-reverso').textContent = tar.reverso;
+      if (estabaMostrada) { sesion.mostrada = false; mostrarRespuesta(); }
+    });
+  }
+
+  $('boton-deshacer').addEventListener('click', deshacerUltima);
+  $('fin-deshacer').addEventListener('click', deshacerUltima);
+  $('boton-suspender-actual').addEventListener('click', suspenderActual);
+  $('boton-editar-actual').addEventListener('click', editarActual);
+
   function calificar(nota) {
     if (!sesion.tarjeta || !sesion.mostrada) return;
     Datos.responder(estado, sesion.tarjeta.id, nota, ahora());
@@ -243,12 +494,129 @@
 
   document.addEventListener('keydown', (ev) => {
     if ($('vista-estudio').hidden) return;
-    if (ev.target.matches('input, textarea')) return;
+    if ($('dialogo-tarjeta').open) return;
+    if (ev.target.matches('input, textarea, select')) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+      if (ev.key.toLowerCase() === 'z') { ev.preventDefault(); deshacerUltima(); }
+      return;
+    }
+    const tecla = ev.key.toLowerCase();
+    if (tecla === 'z') { deshacerUltima(); return; }
+    if (tecla === 's') { suspenderActual(); return; }
+    if (tecla === 'e') { ev.preventDefault(); editarActual(); return; }
     if (ev.key === ' ' || ev.key === 'Enter') {
       ev.preventDefault();
       if (!sesion.mostrada) mostrarRespuesta(); else calificar(3); // Enter/Espacio = Bien
     } else if (['1', '2', '3', '4'].includes(ev.key)) {
       calificar(parseInt(ev.key, 10));
+    }
+  });
+
+  // ---------- Vista: buscador ----------
+
+  // Pinta "texto" resaltando las palabras buscadas con <mark>. Compara sin acentos
+  // ni mayúsculas, así que se normaliza letra a letra guardando la posición original.
+  function resaltar(texto, palabras) {
+    const td = el('td');
+    if (palabras.length === 0) { td.textContent = texto; return td; }
+    let norm = '';
+    const origen = []; // origen[i] = índice en "texto" de la letra norm[i]
+    for (let i = 0; i < texto.length; i++) {
+      const n = Datos.normalizar(texto[i]);
+      for (let k = 0; k < n.length; k++) { norm += n[k]; origen.push(i); }
+    }
+    const marcado = new Array(texto.length).fill(false);
+    for (const p of palabras) {
+      let desde = norm.indexOf(p);
+      while (desde !== -1) {
+        for (let k = desde; k < desde + p.length; k++) marcado[origen[k]] = true;
+        desde = norm.indexOf(p, desde + p.length);
+      }
+    }
+    let i = 0;
+    while (i < texto.length) {
+      let j = i;
+      while (j < texto.length && marcado[j] === marcado[i]) j++;
+      const trozo = texto.slice(i, j);
+      td.append(marcado[i] ? el('mark', trozo) : document.createTextNode(trozo));
+      i = j;
+    }
+    return td;
+  }
+
+  function pintarBuscar() {
+    mostrarVista('vista-buscar');
+    // Rellena el desplegable de mazos conservando la selección.
+    const sel = $('buscar-mazo');
+    const elegido = sel.value;
+    sel.replaceChildren(el('option', 'Todos los mazos'), ...estado.mazos.map((m) => {
+      const o = el('option', m.nombre);
+      o.value = m.id;
+      return o;
+    }));
+    sel.options[0].value = '';
+    sel.value = Datos.buscarMazo(estado, parseInt(elegido, 10)) ? elegido : '';
+    pintarResultados();
+  }
+
+  function pintarResultados() {
+    const texto = $('buscar-texto').value;
+    const mazoId = parseInt($('buscar-mazo').value, 10);
+    const filtros = { texto, mazoId: Number.isNaN(mazoId) ? null : mazoId, estado: $('buscar-estado').value || null };
+    const t = ahora();
+    const res = Datos.buscarTarjetas(estado, filtros, t);
+    const palabras = Datos.normalizar(texto).split(/\s+/).filter(Boolean);
+    const MAX = 200; // no pintar miles de filas
+    const cuerpo = $('cuerpo-buscar');
+    cuerpo.replaceChildren();
+    res.slice(0, MAX).forEach((tar) => {
+      const fila = document.createElement('tr');
+      if (tar.suspendida) fila.classList.add('suspendida');
+      const mazo = Datos.buscarMazo(estado, tar.mazoId);
+      const celdaMazo = el('td');
+      const enlace = el('a', mazo ? mazo.nombre : '?');
+      enlace.href = '#/mazo/' + tar.mazoId;
+      celdaMazo.append(enlace);
+      fila.append(celdaMazo, resaltar(tar.anverso, palabras), resaltar(tar.reverso, palabras), celdaEstado(tar), celdaAcciones(tar));
+      cuerpo.append(fila);
+    });
+    $('buscar-total').textContent = res.length === 0 ? 'No hay tarjetas que coincidan.'
+      : res.length + (res.length === 1 ? ' tarjeta' : ' tarjetas') +
+        (res.length > MAX ? ' (se muestran las ' + MAX + ' primeras)' : '');
+  }
+
+  $('buscar-texto').addEventListener('input', pintarResultados);
+  $('buscar-mazo').addEventListener('change', pintarResultados);
+  $('buscar-estado').addEventListener('change', pintarResultados);
+  $('cuerpo-buscar').addEventListener('click', (ev) => accionTarjeta(ev, pintarResultados));
+
+  // ---------- Vista: copia de seguridad ----------
+
+  function pintarCopia() {
+    mostrarVista('vista-copia');
+    $('copia-resumen').textContent = estado.mazos.length + ' mazos · ' + estado.tarjetas.length +
+      ' tarjetas · ' + estado.registro.length + ' respuestas en el historial';
+  }
+
+  $('boton-descargar-copia').addEventListener('click', () => {
+    const fecha = new Date().toISOString().slice(0, 10);
+    descargar('tarjetas-memoria-' + fecha + '.json', Intercambio.exportarJson(estado, ahora()), 'application/json');
+  });
+
+  $('boton-restaurar').addEventListener('click', async () => {
+    const texto = await leerFichero($('copia-fichero'));
+    if (!texto) { avisar('Elige primero el fichero de copia'); return; }
+    const modo = document.querySelector('input[name="copia-modo"]:checked').value;
+    try {
+      Intercambio.leerCopia(texto); // valida antes de preguntar
+      if (modo === 'reemplazar' && !confirm('Se borrarán todos tus mazos actuales y se sustituirán por la copia. ¿Seguir?')) return;
+      const r = modo === 'reemplazar' ? Intercambio.restaurarCopia(estado, texto) : Intercambio.combinarCopia(estado, texto);
+      persistir();
+      $('copia-fichero').value = '';
+      pintarCopia();
+      avisar((modo === 'reemplazar' ? 'Copia restaurada: ' : 'Añadidos ') + r.mazos + ' mazos y ' + r.tarjetas + ' tarjetas');
+    } catch (e) {
+      avisar(e.message);
     }
   });
 
@@ -263,6 +631,8 @@
       if (partes[0] === 'mazo') pintarMazo(mazo); else pintarEstudio(mazo);
       return;
     }
+    if (partes[0] === 'buscar') { pintarBuscar(); return; }
+    if (partes[0] === 'copia') { pintarCopia(); return; }
     pintarMazos();
   }
 

@@ -138,7 +138,7 @@ test('cola de un mazo inexistente está vacía', () => {
 test('contadores: nuevas (con cupo), aprendiendo y por repasar', () => {
   const { e, m } = estadoConMazo(5, 3);
   let c = Datos.contadores(e, m.id, T0);
-  assert.deepEqual(c, { total: 5, nuevas: 3, aprendiendo: 0, repasar: 0, nuevasSinVer: 5 });
+  assert.deepEqual(c, { total: 5, nuevas: 3, aprendiendo: 0, repasar: 0, nuevasSinVer: 5, suspendidas: 0 });
   Datos.responder(e, e.tarjetas[0].id, NOTAS.OTRA_VEZ, T0);
   Datos.responder(e, e.tarjetas[1].id, NOTAS.FACIL, T0);
   c = Datos.contadores(e, m.id, T0 + MINUTO);

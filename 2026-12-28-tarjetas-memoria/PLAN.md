@@ -32,10 +32,15 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   empieza a las 4:00); guardado tolerante a datos corruptos; mazos de ejemplo; vistas de
   mazos, detalle de mazo y sesión de estudio con teclado (Espacio, 1-4) y la espera de cada
   botón; 44 tests y README inicial.
-- [ ] **Día 2 (mar 2026-12-29)** — Gestión completa de las tarjetas: editar y borrar
-  tarjetas, editar mazo (nombre, descripción, límite), buscador en todas las tarjetas,
-  deshacer la última respuesta, suspender tarjetas, importar y exportar (JSON de copia de
-  seguridad y CSV/TSV para crear tarjetas en lote, con informe de errores por línea).
+- [x] **Día 2 (mar 2026-12-29)** — Gestión completa de las tarjetas: editar (texto y mazo,
+  conservando el progreso), reiniciar y borrar tarjetas (con su historial), editar mazo
+  (nombre, descripción, límite), buscador en todas las tarjetas sin acentos ni mayúsculas con
+  filtros por mazo y estado y palabras resaltadas, deshacer las últimas 20 respuestas
+  (`Z` / `Ctrl+Z`), suspender tarjetas (`S`) y editar la actual (`E`) durante el estudio,
+  importar CSV/TSV con parser propio (comillas, separador autodetectado, BOM, duplicados) e
+  informe de errores por línea, exportar el mazo a TSV, y copia de seguridad JSON
+  (descargar, sustituir todo o combinar con ids nuevos). Vista móvil en fichas. 27 tests
+  nuevos (71 en total).
 - [ ] **Día 3 (mié 2026-12-30)** — Estadísticas y cierre: vista de estadísticas (repasos por
   día de los últimos 30 días, previsión de la próxima semana, porcentaje de aciertos,
   distribución de intervalos, racha de días estudiando) con gráficas en SVG, modo oscuro,

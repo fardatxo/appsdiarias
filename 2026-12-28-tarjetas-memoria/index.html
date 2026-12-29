@@ -9,7 +9,11 @@
 <body>
   <header class="cabecera">
     <a href="#/" class="logo">🧠 Tarjetas de memoria</a>
-    <nav><a href="#/">Mazos</a></nav>
+    <nav>
+      <a href="#/">Mazos</a>
+      <a href="#/buscar">Buscar</a>
+      <a href="#/copia">Copia de seguridad</a>
+    </nav>
   </header>
 
   <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
@@ -43,8 +47,21 @@
       <div class="resumen" id="mazo-resumen"></div>
       <div class="fila-botones">
         <a id="boton-estudiar" class="boton" href="#">Estudiar ahora</a>
+        <button id="boton-editar-mazo" class="boton boton-secundario" type="button">Editar mazo</button>
+        <button id="boton-exportar-csv" class="boton boton-secundario" type="button">Exportar CSV</button>
         <button id="boton-borrar-mazo" class="boton boton-peligro" type="button">Borrar mazo</button>
       </div>
+
+      <form id="form-editar-mazo" class="tarjeta-form" hidden>
+        <h2>Editar mazo</h2>
+        <label>Nombre <input name="nombre" required maxlength="80"></label>
+        <label>Descripción <input name="descripcion" maxlength="300"></label>
+        <label>Tarjetas nuevas al día <input name="limite" type="number" min="0" max="999" required></label>
+        <div class="fila-botones">
+          <button class="boton" type="submit">Guardar</button>
+          <button class="boton boton-secundario" type="button" id="cancelar-editar-mazo">Cancelar</button>
+        </div>
+      </form>
 
       <form id="form-tarjeta" class="tarjeta-form">
         <h2>Añadir tarjeta</h2>
@@ -54,11 +71,77 @@
         <span class="suave">Consejo: <kbd>Ctrl</kbd> + <kbd>Enter</kbd> también añade.</span>
       </form>
 
+      <details id="importar" class="tarjeta-form">
+        <summary><h2>Importar tarjetas en lote (CSV / TSV)</h2></summary>
+        <p class="suave pequeño">Una tarjeta por línea: <code>pregunta;respuesta</code>. Vale tabulador
+          (lo que copias de una hoja de cálculo), punto y coma o coma. Usa comillas si el texto
+          lleva el separador: <code>"a, b",c</code>. La primera línea puede ser una cabecera.</p>
+        <label>Fichero <input type="file" id="importar-fichero" accept=".csv,.tsv,.txt,text/csv,text/plain"></label>
+        <label>…o pega el texto <textarea id="importar-texto" rows="5" placeholder="dog&#9;perro&#10;cat&#9;gato"></textarea></label>
+        <div class="fila-opciones">
+          <label>Separador
+            <select id="importar-separador">
+              <option value="">Detectar</option>
+              <option value="&#9;">Tabulador</option>
+              <option value=";">Punto y coma</option>
+              <option value=",">Coma</option>
+            </select>
+          </label>
+          <label class="casilla"><input type="checkbox" id="importar-duplicadas" checked> Saltar preguntas repetidas</label>
+        </div>
+        <button class="boton" type="button" id="boton-importar">Importar</button>
+        <div id="importar-informe" class="informe" hidden></div>
+      </details>
+
       <h2>Tarjetas</h2>
       <table class="tabla-tarjetas">
-        <thead><tr><th>Pregunta</th><th>Respuesta</th><th>Estado</th><th>Próximo repaso</th></tr></thead>
+        <thead><tr><th>Pregunta</th><th>Respuesta</th><th>Estado</th><th>Próximo repaso</th><th></th></tr></thead>
         <tbody id="cuerpo-tarjetas"></tbody>
       </table>
+      <p id="sin-tarjetas" class="suave" hidden>Este mazo no tiene tarjetas todavía.</p>
+    </section>
+
+    <!-- Vista: buscador en todas las tarjetas -->
+    <section id="vista-buscar" class="vista" hidden>
+      <h1>Buscar tarjetas</h1>
+      <div class="barra-busqueda">
+        <input id="buscar-texto" type="search" placeholder="Palabras de la pregunta o la respuesta" autocomplete="off">
+        <select id="buscar-mazo"><option value="">Todos los mazos</option></select>
+        <select id="buscar-estado">
+          <option value="">Cualquier estado</option>
+          <option value="nueva">Nuevas</option>
+          <option value="aprendiendo">Aprendiendo</option>
+          <option value="repaso">Repaso</option>
+          <option value="reaprendiendo">Reaprendiendo</option>
+          <option value="vencida">Vencidas ahora</option>
+          <option value="suspendida">Suspendidas</option>
+        </select>
+      </div>
+      <p id="buscar-total" class="suave"></p>
+      <table class="tabla-tarjetas">
+        <thead><tr><th>Mazo</th><th>Pregunta</th><th>Respuesta</th><th>Estado</th><th></th></tr></thead>
+        <tbody id="cuerpo-buscar"></tbody>
+      </table>
+    </section>
+
+    <!-- Vista: copia de seguridad -->
+    <section id="vista-copia" class="vista" hidden>
+      <h1>Copia de seguridad</h1>
+      <p class="suave">Tus tarjetas viven solo en este navegador. Descarga de vez en cuando una
+        copia (un fichero JSON con todos los mazos, tarjetas e historial) para no perderlas o para
+        pasarlas a otro ordenador.</p>
+      <div class="tarjeta-form">
+        <h2>Descargar</h2>
+        <p id="copia-resumen" class="suave pequeño"></p>
+        <button class="boton" type="button" id="boton-descargar-copia">Descargar copia (.json)</button>
+      </div>
+      <div class="tarjeta-form">
+        <h2>Restaurar</h2>
+        <label>Fichero de copia <input type="file" id="copia-fichero" accept=".json,application/json"></label>
+        <label class="casilla"><input type="radio" name="copia-modo" value="combinar" checked> Añadir sus mazos a los que ya tengo</label>
+        <label class="casilla"><input type="radio" name="copia-modo" value="reemplazar"> Sustituir todo lo que tengo por la copia</label>
+        <button class="boton" type="button" id="boton-restaurar">Restaurar</button>
+      </div>
     </section>
 
     <!-- Vista: sesión de estudio -->
@@ -71,6 +154,11 @@
           <div id="carta-anverso" class="carta-texto"></div>
           <hr id="carta-separador" hidden>
           <div id="carta-reverso" class="carta-texto" hidden></div>
+        </div>
+        <div class="fila-botones centrado acciones-estudio">
+          <button id="boton-deshacer" class="boton boton-secundario boton-pequeño" type="button" hidden>↶ Deshacer <kbd>Z</kbd></button>
+          <button id="boton-editar-actual" class="boton boton-secundario boton-pequeño" type="button">Editar <kbd>E</kbd></button>
+          <button id="boton-suspender-actual" class="boton boton-secundario boton-pequeño" type="button">Suspender <kbd>S</kbd></button>
         </div>
         <div class="fila-botones centrado">
           <button id="boton-mostrar" class="boton" type="button">Mostrar respuesta <kbd>Espacio</kbd></button>
@@ -86,7 +174,10 @@
       <div id="fin-estudio" class="fin" hidden>
         <h2>🎉 ¡Has terminado por hoy!</h2>
         <p id="fin-detalle" class="suave"></p>
-        <a id="fin-volver" class="boton" href="#/">Volver</a>
+        <div class="fila-botones centrado">
+          <button id="fin-deshacer" class="boton boton-secundario" type="button" hidden>↶ Deshacer la última</button>
+          <a id="fin-volver" class="boton" href="#/">Volver</a>
+        </div>
       </div>
     </section>
 
@@ -97,8 +188,25 @@
     </section>
   </main>
 
+  <!-- Diálogo para editar una tarjeta (desde el mazo, el buscador o el estudio) -->
+  <dialog id="dialogo-tarjeta">
+    <form id="form-editar-tarjeta" method="dialog" class="tarjeta-form">
+      <h2>Editar tarjeta</h2>
+      <label>Pregunta <textarea name="anverso" required rows="3" maxlength="2000"></textarea></label>
+      <label>Respuesta <textarea name="reverso" required rows="3" maxlength="2000"></textarea></label>
+      <label>Mazo <select name="mazo"></select></label>
+      <p id="editar-info" class="suave pequeño"></p>
+      <div class="fila-botones">
+        <button class="boton" value="guardar" type="submit">Guardar</button>
+        <button class="boton boton-secundario" value="reiniciar" type="submit" title="La tarjeta vuelve a ser nueva">Reiniciar progreso</button>
+        <button class="boton boton-secundario" value="cancelar" type="submit" formnovalidate>Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="js/srs.js"></script>
   <script src="js/datos.js"></script>
+  <script src="js/intercambio.js"></script>
   <script src="js/demo.js"></script>
   <script src="js/app.js"></script>
 </body>
