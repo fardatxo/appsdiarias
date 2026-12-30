@@ -12,7 +12,10 @@
     <nav>
       <a href="#/">Mazos</a>
       <a href="#/buscar">Buscar</a>
-      <a href="#/copia">Copia de seguridad</a>
+      <a href="#/estadisticas">Estadísticas</a>
+      <a href="#/ajustes">Ajustes</a>
+      <a href="#/copia">Copia</a>
+      <button id="boton-tema" class="boton-tema" type="button" title="Cambiar tema" aria-label="Cambiar tema">🌓</button>
     </nav>
   </header>
 
@@ -124,6 +127,80 @@
       </table>
     </section>
 
+    <!-- Vista: estadísticas -->
+    <section id="vista-estadisticas" class="vista" hidden>
+      <h1>Estadísticas</h1>
+      <div class="barra-busqueda">
+        <select id="estadisticas-mazo" aria-label="Mazo"><option value="">Todos los mazos</option></select>
+      </div>
+      <div class="cifras" id="estadisticas-cifras"></div>
+
+      <h2>Repasos de los últimos 30 días</h2>
+      <div class="panel-grafica">
+        <div id="grafica-dias"></div>
+        <p class="leyenda"><span class="punto serie-0"></span> Acertadas <span class="punto serie-1"></span> Otra vez</p>
+      </div>
+
+      <h2>Previsión de la próxima semana</h2>
+      <div class="panel-grafica">
+        <div id="grafica-prevision"></div>
+        <p class="leyenda"><span class="punto serie-2"></span> Repasos <span class="punto serie-1"></span> Aprendiendo
+          <span class="suave">· hoy incluye las atrasadas</span></p>
+      </div>
+
+      <h2>Intervalos de las tarjetas en repaso</h2>
+      <div class="panel-grafica">
+        <div id="grafica-intervalos"></div>
+        <p class="leyenda suave" id="intervalos-media"></p>
+      </div>
+
+      <h2>Respuestas por botón (30 días)</h2>
+      <div id="estadisticas-notas" class="barra-notas"></div>
+
+      <h2>Tarjetas que más se te olvidan</h2>
+      <table class="tabla-tarjetas" id="tabla-dificiles">
+        <thead><tr><th>Pregunta</th><th>Mazo</th><th>Olvidada</th><th>Facilidad</th><th></th></tr></thead>
+        <tbody id="cuerpo-dificiles"></tbody>
+      </table>
+      <p id="sin-dificiles" class="suave" hidden>Todavía no has olvidado ninguna tarjeta ya aprendida. 💪</p>
+    </section>
+
+    <!-- Vista: ajustes -->
+    <section id="vista-ajustes" class="vista" hidden>
+      <h1>Ajustes</h1>
+      <form id="form-ajustes" class="tarjeta-form">
+        <h2>Aspecto</h2>
+        <label>Tema
+          <select name="tema">
+            <option value="sistema">Como el sistema</option>
+            <option value="claro">Claro</option>
+            <option value="oscuro">Oscuro</option>
+          </select>
+        </label>
+        <label>El día de estudio empieza a las (hora) <input name="horaCorte" type="number" min="0" max="23" step="1" required></label>
+
+        <h2>Algoritmo (SM-2)</h2>
+        <p class="suave pequeño">Cambia cómo se calculan las esperas. Afecta a las próximas respuestas,
+          no a las que ya has dado. Si dudas, deja los valores por defecto.</p>
+        <label>Pasos de aprendizaje (minutos, separados por espacios) <input name="pasosAprendizaje" required placeholder="1 10"></label>
+        <label>Pasos de reaprendizaje (minutos) <input name="pasosReaprendizaje" required placeholder="10"></label>
+        <div class="rejilla-ajustes">
+          <label>Días al graduarse con Bien <input name="intervaloGraduar" type="number" min="1" max="365" step="1" required></label>
+          <label>Días al graduarse con Fácil <input name="intervaloFacil" type="number" min="1" max="365" step="1" required></label>
+          <label>Facilidad inicial <input name="facilidadInicial" type="number" min="1.3" max="5" step="0.05" required></label>
+          <label>Multiplicador de Difícil <input name="factorDificil" type="number" min="1" max="3" step="0.05" required></label>
+          <label>Bonus de Fácil <input name="bonusFacil" type="number" min="1" max="3" step="0.05" required></label>
+          <label>Intervalo que se conserva al olvidar (0-1) <input name="factorOlvido" type="number" min="0" max="1" step="0.05" required></label>
+          <label>Intervalo máximo (días) <input name="intervaloMaximo" type="number" min="1" max="36500" step="1" required></label>
+        </div>
+        <p class="suave pequeño" id="ajustes-ejemplo"></p>
+        <div class="fila-botones">
+          <button class="boton" type="submit">Guardar ajustes</button>
+          <button class="boton boton-secundario" type="button" id="boton-restablecer">Valores por defecto</button>
+        </div>
+      </form>
+    </section>
+
     <!-- Vista: copia de seguridad -->
     <section id="vista-copia" class="vista" hidden>
       <h1>Copia de seguridad</h1>
@@ -207,6 +284,8 @@
   <script src="js/srs.js"></script>
   <script src="js/datos.js"></script>
   <script src="js/intercambio.js"></script>
+  <script src="js/estadisticas.js"></script>
+  <script src="js/graficas.js"></script>
   <script src="js/demo.js"></script>
   <script src="js/app.js"></script>
 </body>

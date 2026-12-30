@@ -97,7 +97,10 @@
     const t = Object.assign({}, tarjeta);
     t.repeticiones += 1;
 
-    if (t.estado === 'nueva') t.estado = 'aprendiendo';
+    if (t.estado === 'nueva') {
+      t.estado = 'aprendiendo';
+      t.facilidad = cfg.facilidadInicial; // se aplica al empezar, por si se ha cambiado en ajustes
+    }
 
     if (t.estado === 'aprendiendo') {
       if (nota === NOTAS.FACIL) {

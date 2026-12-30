@@ -41,7 +41,13 @@ Proyecto del bloque A (lunes a miércoles): 3 hitos, uno por día.
   informe de errores por línea, exportar el mazo a TSV, y copia de seguridad JSON
   (descargar, sustituir todo o combinar con ids nuevos). Vista móvil en fichas. 27 tests
   nuevos (71 en total).
-- [ ] **Día 3 (mié 2026-12-30)** — Estadísticas y cierre: vista de estadísticas (repasos por
-  día de los últimos 30 días, previsión de la próxima semana, porcentaje de aciertos,
-  distribución de intervalos, racha de días estudiando) con gráficas en SVG, modo oscuro,
-  ajustes del algoritmo, más tests y README final.
+- [x] **Día 3 (mié 2026-12-30)** — Estadísticas y cierre: módulo puro `estadisticas.js`
+  (repasos por día de los últimos 30 días, previsión de la próxima semana con las atrasadas
+  en hoy, aciertos en general y retención en repasos, histograma de intervalos, racha actual y
+  mejor racha, tarjetas que más se olvidan), todo respetando la hora de corte y filtrable por
+  mazo; gráficas de barras apiladas en SVG generadas por `graficas.js` (sin librerías, con
+  tooltips y colores por CSS); modo oscuro (claro / oscuro / como el sistema) con botón en la
+  cabecera; vista de ajustes del algoritmo validada "todo o nada" con ejemplo en vivo de las
+  esperas, guardando solo lo que cambia y viajando en las copias de seguridad; arreglo del
+  foco que se quedaba en un campo oculto y bloqueaba el teclado al estudiar. 28 tests nuevos
+  (99 en total) y README final.

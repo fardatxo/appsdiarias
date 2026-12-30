@@ -14,6 +14,34 @@
   const ADELANTO = 20 * Srs.MINUTO; // si no queda nada, se adelantan las de aprendizaje
   const MAX_DESHACER = 20;    // cuántas respuestas hacia atrás se pueden deshacer
 
+  // Ajustes que el usuario puede cambiar (vista #/ajustes). Se guardan en estado.ajustes
+  // y solo se guardan los que cambian; lo que falte se toma de aquí.
+  const AJUSTES_POR_DEFECTO = {
+    tema: 'sistema',             // sistema | claro | oscuro
+    horaCorte: HORA_CORTE,       // hora (0-23) a la que empieza el día de estudio
+    pasosAprendizaje: Srs.CONFIG_POR_DEFECTO.pasosAprendizaje.slice(),
+    pasosReaprendizaje: Srs.CONFIG_POR_DEFECTO.pasosReaprendizaje.slice(),
+    intervaloGraduar: Srs.CONFIG_POR_DEFECTO.intervaloGraduar,
+    intervaloFacil: Srs.CONFIG_POR_DEFECTO.intervaloFacil,
+    facilidadInicial: Srs.CONFIG_POR_DEFECTO.facilidadInicial,
+    factorDificil: Srs.CONFIG_POR_DEFECTO.factorDificil,
+    bonusFacil: Srs.CONFIG_POR_DEFECTO.bonusFacil,
+    factorOlvido: Srs.CONFIG_POR_DEFECTO.factorOlvido,
+    intervaloMaximo: Srs.CONFIG_POR_DEFECTO.intervaloMaximo,
+  };
+
+  // Reglas de validación de cada ajuste numérico: [mínimo, máximo, ¿entero?].
+  const LIMITES_AJUSTES = {
+    horaCorte: [0, 23, true],
+    intervaloGraduar: [1, 365, true],
+    intervaloFacil: [1, 365, true],
+    facilidadInicial: [1.3, 5, false],
+    factorDificil: [1, 3, false],
+    bonusFacil: [1, 3, false],
+    factorOlvido: [0, 1, false],
+    intervaloMaximo: [1, 36500, true],
+  };
+
   function crearEstado() {
     return { version: VERSION, siguienteId: 1, mazos: [], tarjetas: [], registro: [] };
   }
@@ -166,6 +194,77 @@
     });
   }
 
+  // ---------- Ajustes ----------
+
+  // Ajustes efectivos: los por defecto con los cambios del usuario encima.
+  function ajustes(estado) {
+    const a = Object.assign({}, AJUSTES_POR_DEFECTO, (estado && estado.ajustes) || {});
+    // Si los datos guardados traen algo raro en los pasos, se usan los de por defecto.
+    for (const k of ['pasosAprendizaje', 'pasosReaprendizaje']) {
+      a[k] = Array.isArray(a[k]) && a[k].length ? a[k].slice() : AJUSTES_POR_DEFECTO[k].slice();
+    }
+    return a;
+  }
+
+  // Solo la parte que entiende el algoritmo (Srs.calificar).
+  function configSrs(estado) {
+    const a = ajustes(estado);
+    const cfg = {};
+    for (const k of Object.keys(Srs.CONFIG_POR_DEFECTO)) if (k in a) cfg[k] = a[k];
+    return cfg;
+  }
+
+  // "1 10 60" o "1, 10" → [1, 10, 60]. Lanza error si hay algo que no es un número > 0.
+  function parsearPasos(texto, nombre) {
+    const lista = Array.isArray(texto) ? texto : String(texto).split(/[\s,;]+/).filter(Boolean).map(Number);
+    if (lista.length === 0) throw new Error(nombre + ': hace falta al menos un paso');
+    if (lista.length > 10) throw new Error(nombre + ': como mucho 10 pasos');
+    for (const n of lista) {
+      if (!Number.isFinite(n) || n <= 0 || n > 1440) {
+        throw new Error(nombre + ': cada paso debe ser un número de minutos entre 0 y 1440');
+      }
+    }
+    return lista;
+  }
+
+  // Valida y aplica cambios de ajustes. Todo o nada: si algo no vale, no se cambia nada.
+  function cambiarAjustes(estado, cambios) {
+    const nuevo = ajustes(estado);
+    for (const [k, v] of Object.entries(cambios || {})) {
+      if (!(k in AJUSTES_POR_DEFECTO)) throw new Error('Ajuste desconocido: ' + k);
+      if (k === 'tema') {
+        if (!['sistema', 'claro', 'oscuro'].includes(v)) throw new Error('Tema no válido: ' + v);
+        nuevo.tema = v;
+      } else if (k === 'pasosAprendizaje' || k === 'pasosReaprendizaje') {
+        nuevo[k] = parsearPasos(v, k === 'pasosAprendizaje' ? 'Pasos de aprendizaje' : 'Pasos de reaprendizaje');
+      } else {
+        const [min, max, entero] = LIMITES_AJUSTES[k];
+        const n = Number(v);
+        if (!Number.isFinite(n) || n < min || n > max || (entero && !Number.isInteger(n))) {
+          throw new Error(k + ' debe ser ' + (entero ? 'un entero' : 'un número') + ' entre ' + min + ' y ' + max);
+        }
+        nuevo[k] = n;
+      }
+    }
+    if (nuevo.intervaloFacil < nuevo.intervaloGraduar) {
+      throw new Error('El intervalo con Fácil no puede ser menor que el de graduarse con Bien');
+    }
+    // Se guardan solo las diferencias con los valores por defecto (datos más limpios).
+    const guardar = {};
+    for (const k of Object.keys(AJUSTES_POR_DEFECTO)) {
+      if (JSON.stringify(nuevo[k]) !== JSON.stringify(AJUSTES_POR_DEFECTO[k])) guardar[k] = nuevo[k];
+    }
+    if (Object.keys(guardar).length) estado.ajustes = guardar; else delete estado.ajustes;
+    return ajustes(estado);
+  }
+
+  function restablecerAjustes(estado, conservarTema) {
+    const tema = ajustes(estado).tema;
+    delete estado.ajustes;
+    if (conservarTema && tema !== AJUSTES_POR_DEFECTO.tema) estado.ajustes = { tema };
+    return ajustes(estado);
+  }
+
   // ---------- Días de estudio ----------
 
   // Marca de tiempo en que empezó el día de estudio actual (última vez que fueron las 4:00).
@@ -179,7 +278,7 @@
 
   // Cuántas tarjetas nuevas de este mazo se han empezado hoy (primera respuesta hoy).
   function nuevasEmpezadasHoy(estado, mazoId, ahora) {
-    const desde = inicioDelDia(ahora);
+    const desde = inicioDelDia(ahora, ajustes(estado).horaCorte);
     const ids = new Set(tarjetasDe(estado, mazoId).map((t) => t.id));
     return estado.registro.filter(
       (r) => r.estadoPrevio === 'nueva' && r.fecha >= desde && ids.has(r.tarjetaId)
@@ -252,7 +351,7 @@
     const tarjeta = buscarTarjeta(estado, tarjetaId);
     if (!tarjeta) throw new Error('La tarjeta ' + tarjetaId + ' no existe');
     const previo = tarjeta.srs;
-    tarjeta.srs = Srs.calificar(previo, nota, ahora);
+    tarjeta.srs = Srs.calificar(previo, nota, ahora, configSrs(estado));
     estado.registro.push({
       tarjetaId, fecha: ahora, nota,
       estadoPrevio: previo.estado,
@@ -295,7 +394,8 @@
       Array.isArray(e.mazos) && Array.isArray(e.tarjetas) && Array.isArray(e.registro) &&
       e.mazos.every((m) => Number.isInteger(m.id) && typeof m.nombre === 'string') &&
       e.tarjetas.every((t) => Number.isInteger(t.id) && Number.isInteger(t.mazoId) &&
-        t.srs && typeof t.srs.estado === 'string');
+        t.srs && typeof t.srs.estado === 'string') &&
+      (e.ajustes === undefined || (e.ajustes && typeof e.ajustes === 'object' && !Array.isArray(e.ajustes)));
   }
 
   // Devuelve { estado, aviso }. Nunca lanza: si hay datos corruptos empieza de cero.
@@ -322,7 +422,8 @@
   }
 
   const Datos = {
-    VERSION, CLAVE, HORA_CORTE, ADELANTO, MAX_DESHACER,
+    VERSION, CLAVE, HORA_CORTE, ADELANTO, MAX_DESHACER, AJUSTES_POR_DEFECTO,
+    ajustes, configSrs, parsearPasos, cambiarAjustes, restablecerAjustes,
     crearEstado, crearMazo, buscarMazo, editarMazo, borrarMazo,
     crearTarjeta, buscarTarjeta, tarjetasDe, editarTarjeta, borrarTarjeta,
     suspender, reiniciarTarjeta, normalizar, buscarTarjetas, activas,

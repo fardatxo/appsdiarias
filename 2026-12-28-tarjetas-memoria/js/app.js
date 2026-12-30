@@ -1,5 +1,6 @@
-// app.js — Interfaz: enrutado por hash (#/, #/mazo/ID, #/estudiar/ID), pintado de
-// las vistas y teclado. Toda la lógica vive en srs.js y datos.js.
+// app.js — Interfaz: enrutado por hash (#/, #/mazo/ID, #/estudiar/ID, #/buscar,
+// #/estadisticas, #/ajustes, #/copia), pintado de las vistas y teclado. Toda la lógica
+// vive en srs.js, datos.js, intercambio.js y estadisticas.js.
 (function () {
   'use strict';
 
@@ -17,6 +18,26 @@
     Datos.guardar(almacen, estado);
   }
   if (carga.aviso) avisar(carga.aviso);
+
+  // ---------- Tema (claro / oscuro / como el sistema) ----------
+
+  const ORDEN_TEMAS = ['sistema', 'claro', 'oscuro'];
+  const NOMBRES_TEMA = { sistema: 'como el sistema', claro: 'claro', oscuro: 'oscuro' };
+  function aplicarTema() {
+    const tema = Datos.ajustes(estado).tema;
+    document.documentElement.dataset.tema = tema;
+    $('boton-tema').title = 'Tema: ' + NOMBRES_TEMA[tema] + ' (pulsa para cambiar)';
+  }
+  aplicarTema();
+  $('boton-tema').addEventListener('click', () => {
+    const actual = Datos.ajustes(estado).tema;
+    const siguiente = ORDEN_TEMAS[(ORDEN_TEMAS.indexOf(actual) + 1) % ORDEN_TEMAS.length];
+    Datos.cambiarAjustes(estado, { tema: siguiente });
+    persistir();
+    aplicarTema();
+    avisar('Tema: ' + NOMBRES_TEMA[siguiente]);
+    if (!$('vista-ajustes').hidden) pintarAjustes();
+  });
 
   function persistir() {
     if (!Datos.guardar(almacen, estado) && almacen) {
@@ -43,6 +64,10 @@
 
   function mostrarVista(id) {
     document.querySelectorAll('.vista').forEach((v) => { v.hidden = v.id !== id; });
+    // Si el foco se ha quedado en un campo de la vista anterior (ya oculta), se quita:
+    // si no, el teclado del estudio lo ignoraría creyendo que estás escribiendo.
+    const activo = document.activeElement;
+    if (activo && activo !== document.body && activo.closest('.vista[hidden]')) activo.blur();
   }
 
   const NOMBRES_ESTADO = {
@@ -435,7 +460,7 @@
     $('boton-mostrar').hidden = true;
     $('botones-nota').hidden = false;
     // Encima de cada botón, cuándo volvería a salir la tarjeta.
-    const prev = Srs.previsualizar(sesion.tarjeta.srs, ahora());
+    const prev = Srs.previsualizar(sesion.tarjeta.srs, ahora(), Datos.configSrs(estado));
     document.querySelectorAll('[data-prev]').forEach((s) => {
       s.textContent = Srs.formatearIntervalo(prev[s.dataset.prev]);
     });
@@ -613,11 +638,189 @@
       const r = modo === 'reemplazar' ? Intercambio.restaurarCopia(estado, texto) : Intercambio.combinarCopia(estado, texto);
       persistir();
       $('copia-fichero').value = '';
+      aplicarTema();
       pintarCopia();
       avisar((modo === 'reemplazar' ? 'Copia restaurada: ' : 'Añadidos ') + r.mazos + ' mazos y ' + r.tarjetas + ' tarjetas');
     } catch (e) {
       avisar(e.message);
     }
+  });
+
+  // ---------- Vista: estadísticas ----------
+
+  const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const fechaCorta = (ms) => { const d = new Date(ms); return d.getDate() + '/' + (d.getMonth() + 1); };
+  const porcentaje = (x) => (x === null ? '—' : Math.round(x * 100) + ' %');
+
+  function cifra(valor, texto, clase) {
+    const caja = el('div', undefined, 'cifra');
+    caja.append(el('strong', String(valor), clase), el('span', texto));
+    return caja;
+  }
+
+  function pintarEstadisticas() {
+    mostrarVista('vista-estadisticas');
+    const sel = $('estadisticas-mazo');
+    const elegido = sel.value;
+    sel.replaceChildren(el('option', 'Todos los mazos'), ...estado.mazos.map((m) => {
+      const o = el('option', m.nombre);
+      o.value = m.id;
+      return o;
+    }));
+    sel.options[0].value = '';
+    sel.value = Datos.buscarMazo(estado, parseInt(elegido, 10)) ? elegido : '';
+    pintarResultadosEstadisticas();
+  }
+
+  function pintarResultadosEstadisticas() {
+    const mazoId = parseInt($('estadisticas-mazo').value, 10);
+    const opciones = { mazoId: Number.isNaN(mazoId) ? null : mazoId };
+    const t = ahora();
+    const r = Estadisticas.resumen(estado, t, opciones);
+    const hoy = r.porDia[r.porDia.length - 1];
+
+    // Cifras principales.
+    $('estadisticas-cifras').replaceChildren(
+      cifra(hoy.total, 'respuestas hoy'),
+      cifra(r.racha.actual + (r.racha.actual === 1 ? ' día' : ' días'),
+        r.racha.estudiadoHoy || r.racha.actual === 0 ? 'de racha' : 'de racha (¡estudia hoy para no perderla!)'),
+      cifra(r.racha.mejor + (r.racha.mejor === 1 ? ' día' : ' días'), 'mejor racha'),
+      cifra(porcentaje(r.aciertos.retencion), 'retención en repasos (30 d)', 'cifra-repaso'),
+      cifra(porcentaje(r.aciertos.general), 'aciertos en total (30 d)'),
+      cifra(r.porEstado.repaso, 'tarjetas aprendidas', 'cifra-repaso'),
+      cifra(r.porEstado.aprendiendo + r.porEstado.reaprendiendo, 'aprendiendo', 'cifra-aprendiendo'),
+      cifra(r.porEstado.nueva, 'nuevas sin ver', 'cifra-nueva'),
+    );
+
+    // Las gráficas se generan como texto SVG; las etiquetas se escapan en Graficas.
+    $('grafica-dias').innerHTML = Graficas.barras(r.porDia.map((d) => ({
+      etiqueta: fechaCorta(d.inicio),
+      valores: [d.aciertos, d.fallos],
+      titulo: fechaCorta(d.inicio) + ': ' + d.total + ' respuestas (' + d.aciertos + ' acertadas, ' +
+        d.fallos + ' Otra vez, ' + d.nuevas + ' nuevas)',
+    })), { series: ['Acertadas', 'Otra vez'], cadaEtiqueta: 5, descripcion: 'Respuestas por día en los últimos 30 días' });
+
+    $('grafica-prevision').innerHTML = Graficas.barras(r.prevision.map((d, i) => {
+      const nombre = i === 0 ? 'hoy' : i === 1 ? 'mañana' : DIAS_SEMANA[new Date(d.inicio).getDay()];
+      return {
+        etiqueta: nombre,
+        valores: [0, d.aprendiendo, d.repaso],
+        titulo: nombre + ' (' + fechaCorta(d.inicio) + '): ' + d.total + ' tarjetas (' + d.repaso + ' repasos, ' + d.aprendiendo + ' aprendiendo)',
+      };
+    }), { alto: 170, series: ['', 'Aprendiendo', 'Repasos'], descripcion: 'Tarjetas que vencen cada día de la próxima semana' });
+
+    $('grafica-intervalos').innerHTML = Graficas.barras(r.intervalos.tramos.map((x) => ({
+      etiqueta: x.etiqueta, valores: [0, 0, x.total], titulo: x.etiqueta + ': ' + x.total + ' tarjetas',
+    })), { alto: 170, series: ['', '', 'Tarjetas'], descripcion: 'Distribución de intervalos de las tarjetas en repaso' });
+    $('intervalos-media').textContent = r.intervalos.media === null
+      ? 'Aún no hay tarjetas en repaso.'
+      : r.intervalos.tarjetas + ' tarjetas en repaso · intervalo medio ' +
+        r.intervalos.media.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' días';
+
+    // Barra con el reparto de botones pulsados.
+    const notas = $('estadisticas-notas');
+    notas.replaceChildren();
+    if (r.aciertos.total === 0) {
+      notas.append(el('div', 'Sin respuestas en los últimos 30 días'));
+      notas.firstChild.style.flex = '1';
+      notas.firstChild.style.color = 'var(--suave)';
+    } else {
+      for (const n of [1, 2, 3, 4]) {
+        const k = r.aciertos.porNota[n];
+        if (!k) continue;
+        const trozo = el('div', Srs.NOMBRES_NOTA[n] + ' ' + Math.round((k / r.aciertos.total) * 100) + ' %', 'nota-' + n);
+        trozo.style.flex = String(k);
+        trozo.title = Srs.NOMBRES_NOTA[n] + ': ' + k + ' respuestas';
+        notas.append(trozo);
+      }
+    }
+
+    // Tarjetas difíciles.
+    const cuerpo = $('cuerpo-dificiles');
+    cuerpo.replaceChildren();
+    r.dificiles.forEach((tar) => {
+      const fila = document.createElement('tr');
+      const mazo = Datos.buscarMazo(estado, tar.mazoId);
+      fila.append(
+        el('td', tar.anverso), el('td', mazo ? mazo.nombre : '?'),
+        el('td', tar.srs.fallos + (tar.srs.fallos === 1 ? ' vez' : ' veces')),
+        el('td', tar.srs.facilidad.toLocaleString('es-ES', { maximumFractionDigits: 2 })),
+        celdaAcciones(tar),
+      );
+      cuerpo.append(fila);
+    });
+    $('sin-dificiles').hidden = r.dificiles.length > 0;
+    $('tabla-dificiles').hidden = r.dificiles.length === 0;
+  }
+
+  $('estadisticas-mazo').addEventListener('change', pintarResultadosEstadisticas);
+  $('cuerpo-dificiles').addEventListener('click', (ev) => accionTarjeta(ev, pintarResultadosEstadisticas));
+
+  // ---------- Vista: ajustes ----------
+
+  const CAMPOS_AJUSTES = ['tema', 'horaCorte', 'pasosAprendizaje', 'pasosReaprendizaje', 'intervaloGraduar',
+    'intervaloFacil', 'facilidadInicial', 'factorDificil', 'bonusFacil', 'factorOlvido', 'intervaloMaximo'];
+
+  function pintarAjustes() {
+    mostrarVista('vista-ajustes');
+    const a = Datos.ajustes(estado);
+    const f = $('form-ajustes');
+    for (const k of CAMPOS_AJUSTES) f[k].value = Array.isArray(a[k]) ? a[k].join(' ') : a[k];
+    pintarEjemploAjustes();
+  }
+
+  // Ejemplo en vivo: qué esperas saldrían para una tarjeta nueva respondida siempre con Bien.
+  function pintarEjemploAjustes() {
+    const f = $('form-ajustes');
+    const cambios = leerFormAjustes(f);
+    const prueba = Datos.crearEstado();
+    try {
+      Datos.cambiarAjustes(prueba, cambios);
+    } catch (e) {
+      $('ajustes-ejemplo').textContent = '⚠️ ' + e.message;
+      return;
+    }
+    const cfg = Datos.configSrs(prueba);
+    let s = Srs.nuevaTarjetaSrs();
+    let t = 0;
+    const esperas = [];
+    for (let i = 0; i < 7; i++) {
+      s = Srs.calificar(s, Srs.NOTAS.BIEN, t, cfg);
+      esperas.push(Srs.formatearIntervalo(s.vence - t));
+      t = s.vence;
+    }
+    $('ajustes-ejemplo').textContent = 'Con estos ajustes, una tarjeta nueva respondida siempre con Bien vuelve en: ' +
+      esperas.join(' → ') + '.';
+  }
+
+  function leerFormAjustes(f) {
+    const cambios = {};
+    for (const k of CAMPOS_AJUSTES) {
+      const v = f[k].value;
+      cambios[k] = (k === 'tema' || k.startsWith('pasos')) ? v : (v === '' ? NaN : Number(v));
+    }
+    return cambios;
+  }
+
+  $('form-ajustes').addEventListener('input', pintarEjemploAjustes);
+  $('form-ajustes').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    try {
+      Datos.cambiarAjustes(estado, leerFormAjustes(ev.target));
+      persistir();
+      aplicarTema();
+      pintarAjustes();
+      avisar('Ajustes guardados');
+    } catch (e) {
+      avisar(e.message);
+    }
+  });
+  $('boton-restablecer').addEventListener('click', () => {
+    if (!confirm('¿Volver a los valores por defecto del algoritmo? (el tema se conserva)')) return;
+    Datos.restablecerAjustes(estado, true);
+    persistir();
+    pintarAjustes();
+    avisar('Ajustes restablecidos');
   });
 
   // ---------- Enrutado ----------
@@ -633,6 +836,8 @@
     }
     if (partes[0] === 'buscar') { pintarBuscar(); return; }
     if (partes[0] === 'copia') { pintarCopia(); return; }
+    if (partes[0] === 'estadisticas') { pintarEstadisticas(); return; }
+    if (partes[0] === 'ajustes') { pintarAjustes(); return; }
     pintarMazos();
   }
 
