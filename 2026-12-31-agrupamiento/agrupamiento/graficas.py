@@ -100,3 +100,112 @@ def siluetas(valores, etiquetas, ruta, titulo=""):
     eje.set_xlabel("silueta"); eje.set_yticks([]); eje.legend(fontsize=8)
     eje.set_title(titulo or "Diagrama de silueta", fontsize=10)
     return _guardar(fig, ruta)
+
+
+# ---------- día 2: PCA y mini-batch ----------
+
+def varianza_explicada(curvas, ruta, maximo=20):
+    """Barras con la varianza de cada componente y línea con la acumulada.
+    `curvas` es un dict nombre → ratio de varianza de todas las componentes."""
+    fig, ejes = plt.subplots(1, len(curvas), figsize=(4.2 * len(curvas), 3.2))
+    for eje, (nombre, ratio) in zip(np.atleast_1d(ejes), curvas.items()):
+        r = np.asarray(ratio)[:maximo]
+        x = np.arange(1, len(r) + 1)
+        eje.bar(x, r, color=COLORES[0], alpha=0.7, label="cada componente")
+        eje.plot(x, np.cumsum(r), "o-", color=COLORES[1], ms=3, label="acumulada")
+        eje.axhline(0.9, color="gray", ls=":", lw=1)
+        eje.set_ylim(0, 1.02); eje.set_xlabel("componente"); eje.grid(alpha=0.3)
+        eje.set_title(nombre, fontsize=10)
+        eje.legend(fontsize=8, loc="center right")
+    return _guardar(fig, ruta)
+
+
+def proyecciones(paneles, ruta):
+    """Datos proyectados a 2D, coloreados por clase real. `paneles`: (titulo, Z, y)."""
+    fig, ejes = plt.subplots(1, len(paneles), figsize=(4 * len(paneles), 3.6))
+    for eje, (titulo, Z, y) in zip(np.atleast_1d(ejes), paneles):
+        for clase in np.unique(y):
+            z = Z[y == clase]
+            eje.scatter(z[:, 0], z[:, 1], s=6, alpha=0.6, color=COLORES[clase % len(COLORES)],
+                        label=str(clase))
+        eje.set_xlabel("componente 1"); eje.set_ylabel("componente 2")
+        eje.set_title(titulo, fontsize=10)
+        eje.legend(fontsize=6, markerscale=2, ncol=2 if len(np.unique(y)) > 5 else 1)
+    return _guardar(fig, ruta)
+
+
+def reconstrucciones(originales, por_q, ruta):
+    """Rejilla de dígitos: primera fila los originales, luego su reconstrucción con q
+    componentes. `por_q` es un dict q → matriz de reconstrucciones (mismo orden)."""
+    filas = 1 + len(por_q)
+    cols = len(originales)
+    fig, ejes = plt.subplots(filas, cols, figsize=(0.9 * cols + 0.8, 0.95 * filas))
+    todas = [("original", originales)] + [(f"q={q}", r) for q, r in por_q.items()]
+    for f, (nombre, imgs) in enumerate(todas):
+        for c in range(cols):
+            eje = ejes[f, c]
+            eje.imshow(np.clip(imgs[c], 0, 16).reshape(8, 8), cmap="gray_r", vmin=0, vmax=16)
+            eje.set_xticks([]); eje.set_yticks([])
+            if c == 0:
+                eje.set_ylabel(nombre, fontsize=8, rotation=0, ha="right", va="center")
+    return _guardar(fig, ruta)
+
+
+def componentes_imagen(media, componentes, ruta):
+    """La media y las primeras componentes de los dígitos vistas como imágenes 8×8
+    (azul = píxeles que suben, rojo = que bajan al moverse por esa dirección)."""
+    n = 1 + len(componentes)
+    fig, ejes = plt.subplots(1, n, figsize=(1.1 * n, 1.5))
+    ejes[0].imshow(media.reshape(8, 8), cmap="gray_r")
+    ejes[0].set_title("media", fontsize=8)
+    for i, (eje, c) in enumerate(zip(ejes[1:], componentes), start=1):
+        limite = np.abs(c).max()
+        eje.imshow(c.reshape(8, 8), cmap="RdBu", vmin=-limite, vmax=limite)
+        eje.set_title(f"CP{i}", fontsize=8)
+    for eje in ejes:
+        eje.set_xticks([]); eje.set_yticks([])
+    return _guardar(fig, ruta)
+
+
+def error_reconstruccion(filas, ruta, titulo=""):
+    """Error cuadrático medio de reconstrucción según el nº de componentes."""
+    fig, eje = plt.subplots(figsize=(5.5, 3.2))
+    qs = [f["q"] for f in filas]
+    eje.plot(qs, [f["error"] for f in filas], "o-", color=COLORES[0], ms=3)
+    eje.set_xlabel("componentes (q)"); eje.set_ylabel("error cuadrático medio por píxel")
+    eje.grid(alpha=0.3)
+    otro = eje.twinx()
+    otro.plot(qs, [f["varianza"] for f in filas], "--", color=COLORES[1])
+    otro.set_ylabel("varianza explicada", color=COLORES[1]); otro.set_ylim(0, 1.02)
+    eje.set_title(titulo or "Reconstrucción de dígitos con PCA", fontsize=10)
+    return _guardar(fig, ruta)
+
+
+def ari_tras_pca(resultados, ruta):
+    """ARI de k-means según cuántas componentes de PCA se usan. `resultados`: nombre → filas."""
+    fig, ejes = plt.subplots(1, len(resultados), figsize=(4 * len(resultados), 3.2))
+    for eje, (nombre, filas) in zip(np.atleast_1d(ejes), resultados.items()):
+        reducidas = [f for f in filas if f["reducido"]]
+        eje.plot([f["q"] for f in reducidas], [f["ari"] for f in reducidas], "o-",
+                 color=COLORES[0], label="k-means tras PCA")
+        sin = [f for f in filas if not f["reducido"]]
+        if sin:
+            eje.axhline(sin[0]["ari"], color=COLORES[1], ls="--",
+                        label=f"sin reducir ({sin[0]['q']} rasgos)")
+        eje.set_xlabel("componentes (q)"); eje.set_ylabel("ARI"); eje.grid(alpha=0.3)
+        eje.set_title(nombre, fontsize=10); eje.legend(fontsize=8)
+    return _guardar(fig, ruta)
+
+
+def minibatch(filas, ruta):
+    """Tiempo de k-means normal vs mini-batch según el tamaño de los datos."""
+    fig, (a, b) = plt.subplots(1, 2, figsize=(8, 3.2))
+    ns = [f["n"] for f in filas]
+    a.plot(ns, [f["t_normal"] for f in filas], "o-", color=COLORES[0], label="k-means (10 inicios)")
+    a.plot(ns, [f["t_mini"] for f in filas], "s-", color=COLORES[1], label="mini-batch")
+    a.set_xscale("log"); a.set_yscale("log"); a.set_xlabel("puntos"); a.set_ylabel("segundos")
+    a.set_title("Tiempo", fontsize=10); a.legend(fontsize=8); a.grid(alpha=0.3)
+    b.plot(ns, [100 * f["exceso"] for f in filas], "o-", color=COLORES[2])
+    b.set_xscale("log"); b.set_xlabel("puntos"); b.set_ylabel("% de inercia de más")
+    b.set_title("Cuánto peor es la inercia del mini-batch", fontsize=10); b.grid(alpha=0.3)
+    return _guardar(fig, ruta)

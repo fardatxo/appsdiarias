@@ -41,10 +41,16 @@ Bloque B (jueves-domingo): 4 días, 4 hitos.
   grupos vacíos; métricas internas (inercia, silueta) y externas (ARI, NMI, pureza) hechas a
   mano e iguales a scikit-learn; barrido de k con codo automático y silueta; comparación
   aleatorio vs k-means++; CLI con 6 subcomandos, 7 gráficas y 44 tests.
-- [ ] **Día 2 (vie 2027-01-01)** — PCA desde cero con la SVD: varianza explicada y
+- [x] **Día 2 (vie 2027-01-01)** — PCA desde cero con la SVD: varianza explicada y
   acumulada, proyección a 2D de vino y dígitos, compresión y reconstrucción de dígitos con
   pocas componentes (error frente a nº de componentes), blanqueo, comparación con
   scikit-learn; k-means después de PCA (¿mejora o empeora?) y k-means mini-batch.
+  Hecho: PCA idéntica a scikit-learn (también el signo y el blanqueo), elegir componentes
+  por número o por fracción de varianza, pesos de los rasgos, compresión de dígitos con
+  tamaño y error, componentes como imágenes, k-means tras PCA (dígitos 0,663 → 0,672 con
+  20 componentes; vino 0,897 → 0,935 con blanqueo), mini-batch con inicio sobre una
+  muestra (90× más rápido con 300 000 puntos, +0,07 % de inercia), 5 subcomandos, 7
+  gráficas y 32 tests nuevos (76 en total).
 - [ ] **Día 3 (sáb 2027-01-02)** — Más allá de k-means: mezclas gaussianas con EM
   (covarianzas completas y diagonales, log-verosimilitud, BIC para elegir k, asignación
   suave), DBSCAN (núcleo, frontera y ruido) y agrupamiento jerárquico aglomerativo (enlace

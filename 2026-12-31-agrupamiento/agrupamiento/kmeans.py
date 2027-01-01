@@ -110,3 +110,57 @@ class KMeans:
 def inercia(X, etiquetas, centros):
     """Suma de distancias² de cada punto a su centro."""
     return float(((X - centros[etiquetas]) ** 2).sum())
+
+
+class KMeansMiniBatch:
+    """k-means mini-batch (Sculley, 2010): en vez de recorrer TODOS los puntos en cada
+    iteración, toma lotes pequeños al azar y mueve cada centro un poco hacia los puntos
+    del lote que le tocan.
+
+    El paso de cada centro es 1 / (nº de puntos que ha recibido hasta ahora): al principio
+    se mueve mucho y luego cada vez menos, así que acaba siendo la media de todo lo que
+    ha visto (una media "en línea"). Es mucho más rápido con muchos datos a cambio de una
+    inercia algo peor.
+
+    Inicio: un mini-batch no puede salir de un mal mínimo local (igual que Lloyd), y
+    repetirlo entero varias veces se come lo que se ahorra. Así que los centros iniciales
+    salen de un k-means normal (k-means++ y `n_inicios` inicios) sobre una MUESTRA pequeña
+    de `tam_muestra` puntos: barato, y ya deja los centros casi en su sitio.
+    """
+
+    def __init__(self, k=3, tam_lote=256, n_pasos=100, n_inicios=25, tam_muestra=None, semilla=0):
+        if k < 1:
+            raise ValueError("k debe ser al menos 1")
+        if tam_lote < 1 or n_pasos < 1:
+            raise ValueError("tam_lote y n_pasos deben ser positivos")
+        self.k, self.tam_lote, self.n_pasos = k, tam_lote, n_pasos
+        self.n_inicios, self.semilla = n_inicios, semilla
+        self.tam_muestra = tam_muestra or max(3 * tam_lote, 10 * k)
+
+    def ajustar(self, X):
+        X = np.asarray(X, dtype=float)
+        if len(X) < self.k:
+            raise ValueError(f"hay {len(X)} puntos y se piden {self.k} grupos")
+        rng = np.random.default_rng(self.semilla)
+        muestra = X[rng.choice(len(X), min(len(X), self.tam_muestra), replace=False)]
+        C = KMeans(self.k, n_inicios=self.n_inicios,
+                   semilla=int(rng.integers(2 ** 31))).ajustar(muestra).centros_.copy()
+        # Los puntos de la muestra cuentan como ya vistos: así el primer lote no
+        # arrastra los centros de golpe.
+        cuentas = np.bincount(distancias_cuadrado(muestra, C).argmin(1), minlength=self.k).astype(float)
+        for _ in range(self.n_pasos):
+            lote = X[rng.integers(0, len(X), self.tam_lote)]
+            asignados = distancias_cuadrado(lote, C).argmin(1)
+            for j in np.unique(asignados):
+                puntos = lote[asignados == j]
+                # Equivale a aplicar c ← c + (x - c) / cuenta punto a punto, pero de golpe.
+                cuentas[j] += len(puntos)
+                C[j] += (puntos.sum(0) - len(puntos) * C[j]) / cuentas[j]
+        d = distancias_cuadrado(X, C)
+        self.etiquetas_ = d.argmin(1)
+        self.centros_ = C
+        self.inercia_ = float(d[np.arange(len(X)), self.etiquetas_].sum())
+        return self
+
+    def predecir(self, X):
+        return distancias_cuadrado(np.asarray(X, dtype=float), self.centros_).argmin(1)
